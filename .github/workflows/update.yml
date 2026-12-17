@@ -1,0 +1,43 @@
+name: Update jobs and publish
+on:
+  schedule:
+    - cron: "17 10,20 * * *"   # about 6 am and 4 pm in Tampa (an hour later or earlier with daylight saving)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["site/data/**"]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: publish
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m unittest discover -s collector
+      - run: python collector/collect.py
+        env:
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+          USAJOBS_API_KEY: ${{ secrets.USAJOBS_API_KEY }}
+          USAJOBS_EMAIL: ${{ secrets.USAJOBS_EMAIL }}
+      - name: Save listings (also keeps the schedule from being paused for inactivity)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data/jobs.json
+          git diff --cached --quiet || git commit -m "Update job listings"
+          git pull --rebase && git push
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4

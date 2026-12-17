@@ -1,0 +1,391 @@
+import { readResume, guessDetails, findSkills } from './resume.js';
+
+const $ = s => document.querySelector(s);
+const KEY = 'shortlist.v1';
+const EMPTY = { profile: {}, resumeText: '', resumeFile: null, tracked: {}, hidden: {}, picture: '', notes: {}, filters: {} };
+const STAGES = { saved: 'Saved', applied: 'Applied', interview: 'Interviewing', offer: 'Offer', closed: 'Closed' };
+const MODES = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site, ask about hybrid' };
+const FIELDS = [
+  ['firstName', 'First name'], ['lastName', 'Last name'], ['email', 'Email', 'email'], ['phone', 'Phone', 'tel'],
+  ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code'], ['linkedin', 'LinkedIn link', 'url'],
+  ['website', 'Website', 'url'], ['currentTitle', 'Current or last title'], ['currentCompany', 'Current or last company'], ['years', 'Years of experience'],
+  ['salary', 'Desired salary'], ['start', 'Earliest start date'],
+  ['authorized', 'Authorized to work in the US', ['', 'Yes', 'No']], ['sponsorship', 'Needs visa sponsorship', ['', 'No', 'Yes']],
+];
+
+let state = load(), jobs = [], shown = 40, current = null, area = 'jobs', mySkills = [];
+
+function load() {
+  try { return { ...structuredClone(EMPTY), ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return structuredClone(EMPTY); }
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+  catch { toast("This browser is out of storage, so that change wasn't saved."); return false; }
+}
+function el(tag, props = {}, ...kids) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids.filter(k => k != null && k !== false));
+  return n;
+}
+const put = (node, ...kids) => node.replaceChildren(...kids.filter(k => k != null && k !== false && k !== ''));
+let toastTimer;
+function toast(msg, ...buttons) {
+  clearTimeout(toastTimer);
+  $('#toast').replaceChildren(msg, ...buttons.map(([label, fn]) => el('button', { textContent: label, onclick: () => { $('#toast').hidden = true; fn(); } })));
+  $('#toast').hidden = false;
+  if (!buttons.length) toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 4500);
+}
+async function copy(text, what) {
+  try { await navigator.clipboard.writeText(text); toast(what + ' copied.'); } catch { toast("Copying didn't work. Select the text and copy it by hand."); }
+}
+const days = iso => Math.floor((Date.now() - new Date(iso.length === 10 ? iso + 'T12:00:00' : iso)) / 864e5);
+const ago = iso => { const d = iso ? days(iso) : null; return d === null ? 'Date not listed' : d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : `${d} days ago`; };
+const money = p => !p ? '' : (p[0] === p[1] ? `$${Math.round(p[0] / 1000)}k` : `$${Math.round(p[0] / 1000)}k to $${Math.round(p[1] / 1000)}k`);
+const payText = j => money(j.pay) || (j.rate ? (j.rate[0] === j.rate[1] ? `$${j.rate[0]} an hour` : `$${j.rate[0]} to $${j.rate[1]} an hour`) : '');
+const today = () => new Date().toLocaleDateString('en-CA');
+const closesText = j => {
+  if (!j.closes) return '';
+  const left = -days(j.closes);
+  return left <= 0 ? 'Closes today' : left === 1 ? 'Closes tomorrow' : left <= 10 ? `Closes in ${left} days` : `Closes ${new Date(j.closes + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+};
+
+// ---------- encouragement ----------
+const PEP = [
+  "You keep projects on track for a living. This is one more project, and you're the right person to run it.",
+  "You don't need to meet every bullet point. If you can do most of the job, go for it.",
+  'One good application today counts. So does a break with a cat.',
+  'Every band needs a bass player, and every team needs someone holding it all together. That’s you.',
+  'Find your groove: pick one job you like, and start there.',
+  "Budgets, deadlines, big personalities: you've handled harder things than an application form.",
+  "The right team is going to be so glad you applied.",
+  'Steady rhythm wins. A little each day adds up.',
+  "You bring calm to chaos. Plenty of companies are looking for exactly that.",
+  'Curiosity is a good thing. Open the listing that caught your eye.',
+];
+const MILESTONES = { 1: 'First one done! That’s the hardest one.', 5: 'Five applications! You’ve found your rhythm.', 10: 'Ten applications! Encore!', 25: 'Twenty-five! That is serious dedication.', 50: 'Fifty! You’re a headliner.' };
+function renderCheer() {
+  const name = state.profile.firstName, h = new Date().getHours();
+  $('#hello').textContent = `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${name ? ', ' + name : ''}. You’ve got this!`;
+  const week = Object.values(state.tracked).filter(t => t.appliedOn && days(t.appliedOn) < 7).length;
+  $('#pep').textContent = (week ? `${week} ${week === 1 ? 'application' : 'applications'} in the last week. Nice work! ` : '') + PEP[Math.floor(Date.now() / 864e5) % PEP.length];
+  $('#picture').hidden = $('#pictureClear').hidden = !state.picture;
+  if (state.picture) $('#picture').src = state.picture;
+}
+function celebrate(stage, job) {
+  const sent = Object.values(state.tracked).filter(t => t.appliedOn).length;
+  const msg = { applied: MILESTONES[sent] || `Sent! ${job.company} would be lucky to have you.`, interview: `An interview with ${job.company}! They already see it. Go show them.`,
+    offer: `An offer from ${job.company}! You did it!`, closed: 'Not this one, and that’s okay. It says nothing about how good you are. On to the next.' }[stage];
+  if (!msg) return;
+  toast(msg);
+  if (stage === 'closed') { document.querySelectorAll('.note-fly').forEach(n => n.remove()); return; }
+  for (let i = 0; i < (stage === 'offer' ? 24 : 9); i++) {
+    const n = el('span', { className: 'note-fly', textContent: ['🎵', '💜', '🐾', '🎸', '🐱'][i % 5], ariaHidden: 'true' });
+    n.style.left = Math.random() * 92 + 'vw'; n.style.animationDelay = Math.random() * .7 + 's';
+    document.body.append(n); setTimeout(() => n.remove(), 3500);
+  }
+}
+$('#pictureFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  try {
+    const img = await createImageBitmap(file), k = Math.min(1, 420 / Math.max(img.width, img.height));
+    const c = el('canvas', { width: Math.max(1, Math.round(img.width * k)), height: Math.max(1, Math.round(img.height * k)) });
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const before = state.picture;
+    state.picture = c.toDataURL('image/png');
+    if (save()) toast('Picture added.'); else state.picture = before;
+    renderCheer();
+  } catch { toast("That picture couldn't be opened. Try a JPG or PNG."); }
+};
+$('#pictureClear').onclick = () => { state.picture = ''; save(); renderCheer(); };
+
+// ---------- matching ----------
+const middleman = j => j.company === 'Jobgether'; // posts for employers it doesn't name
+function score() {
+  mySkills = findSkills(state.resumeText);
+  const mine = new Set(mySkills);
+  for (const j of jobs) {
+    j.have = j.wants.filter(s => mine.has(s));
+    j.lack = j.wants.filter(s => !mine.has(s));
+    const cover = j.have.length / Math.max(j.wants.length, 5);
+    j.score = (mine.size ? cover * 70 : 0) + (j.kind === 'core' ? 20 : 8) + Math.max(0, 10 - (j.posted ? days(j.posted) : 20) / 3) - (middleman(j) ? 12 : 0);
+    j.fit = !mine.size ? '' : j.score >= 72 ? 'Strong match' : j.score >= 55 ? 'Good match' : '';
+  }
+}
+
+// ---------- job list ----------
+function filtered() {
+  const f = Object.fromEntries(['q', 'mode', 'kind', 'pay', 'age', 'sort'].map(k => [k, $('#' + k).value]));
+  state.filters = { ...f, q: '' };
+  const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
+  return jobs.filter(j => !state.hidden[j.id] && !!j.gig === (area === 'gigs') && !(j.closes && j.closes < today())
+    && (!f.mode || j.mode === f.mode) && (!f.kind || j.kind === f.kind)
+    && (!+f.pay || (j.pay ? j.pay[1] : j.rate ? j.rate[1] * 2080 : 0) >= +f.pay)
+    && (!+f.age || (j.posted && days(j.posted) <= +f.age))
+    && words.every(w => j.hay.includes(w)))
+    .sort((a, b) => f.sort === 'new' ? (b.posted || '').localeCompare(a.posted || '') || b.score - a.score : b.score - a.score);
+}
+function renderList() {
+  const found = filtered();
+  $('#resumeHint').hidden = !!state.resumeText;
+  $('#resultCount').textContent = found.length ? `${found.length} ${area === 'gigs' ? 'contract, freelance and part-time' : 'full-time'} ${found.length === 1 ? 'role' : 'roles'}` + (+$('#pay').value ? '. Jobs that don’t list pay are left out.' : '')
+    : $('#mode').value === 'hybrid' || $('#mode').value === 'onsite' ? 'No local jobs in the current listings. Try the Tampa Bay links under More sites.' : 'No jobs match. Try widening the filters.';
+  $('#list').replaceChildren(...found.slice(0, shown).map(j => {
+    const stage = state.tracked[j.id]?.stage;
+    const b = el('button', { onclick: () => open(j) },
+      (stage || j.fit) && el('span', { className: 'tag' + (!stage && j.fit === 'Strong match' ? ' strong' : ''), textContent: stage ? STAGES[stage] : j.fit }),
+      el('strong', { textContent: j.title }), el('span', { textContent: j.company }),
+      el('span', { className: 'meta', textContent: [MODES[j.mode], j.gig, payText(j), ago(j.posted), j.closes && days(j.closes) >= -10 ? closesText(j) : ''].filter(Boolean).join(', ') }));
+    if (current?.id === j.id) b.setAttribute('aria-current', 'true');
+    return el('li', {}, b);
+  }));
+  $('#more').hidden = found.length <= shown;
+}
+
+// ---------- one job ----------
+function coverNote(j) {
+  if (state.notes[j.id]) return state.notes[j.id];
+  const p = state.profile, top = j.have.filter(s => !/PMP|CAPM|certification|PRINCE2|Six Sigma|SAFe|industry|Customer facing/.test(s)).slice(0, 3).map(s => /^[A-Z][a-z]/.test(s) && !/Jira|Confluence|Asana|Smartsheet|Excel|Scrum|Agile|Kanban|Trello|Tableau|Salesforce|Notion|Power|Visio|Workday|Monday|Six|Click|Wrike|Share|Service|Net|Hub|Procore/.test(s) ? s.toLowerCase() : s);
+  const listed = top.length > 1 ? top.slice(0, -1).join(', ') + ' and ' + top.at(-1) : top[0];
+  const bg = p.currentTitle ? `I'm a ${p.currentTitle}${p.years ? ` with ${p.years} years of experience` : ''}` : p.years ? `I have ${p.years} years of project management experience` : 'My background is in project management';
+  return `Hello ${j.company} team,\n\nI'm applying for the ${j.title} role. ${bg}${listed ? `, and my work has involved ${listed}, which your posting asks for` : ''}.\n\n[Add one result you're proud of that relates to this job.]\n\n`
+    + `I'd welcome the chance to talk about how I could help.\n\nThank you,\n${[p.firstName, p.lastName].filter(Boolean).join(' ') || '[Your name]'}${p.phone ? '\n' + p.phone : ''}${p.email ? '\n' + p.email : ''}`;
+}
+function tailorPrompt(j) {
+  return `Help me tailor my resume to this job. Only use experience that is already in my resume; never invent or exaggerate anything. Suggest specific wording changes, list requirements I don't appear to meet, and write a short cover letter in a natural voice.\n\nJOB: ${j.title} at ${j.company}\n${j.desc}\n\nMY RESUME:\n${state.resumeText || '[paste resume here]'}`;
+}
+function track(j, stage) {
+  const { id, title, company, url } = j, old = state.tracked[id];
+  state.tracked[id] = { note: '', ...old, id, title, company, url, stage, date: old?.stage === stage ? old.date : new Date().toISOString() };
+  if (stage === 'applied') state.tracked[id].appliedOn ||= new Date().toISOString();
+  save(); counts(); renderCheer();
+  if (old?.stage !== stage) celebrate(stage, j);
+}
+function apply(j) {
+  const note = $('#note')?.value;
+  if (note && !note.includes('[')) navigator.clipboard?.writeText(note).catch(() => {});
+  window.open(j.url, '_blank', 'noopener');
+  if (!state.tracked[j.id]) track(j, 'saved');
+  open(j, false);
+  toast(`Did you finish applying to ${j.company}?`, ['Yes, mark as applied', () => { track(j, 'applied'); if (current?.id === j.id) open(j, false); renderList(); }], ['Not yet', () => { }]);
+}
+function open(j, focus = true) {
+  current = j;
+  const t = state.tracked[j.id];
+  const years = j.desc.match(/(\d{1,2})\s?\+?\s?(?:(?:-|–|to)\s?\d{1,2}\s?\+?\s?)?years?[’']? (?:of )?(?:\w+[ ,/-]+){0,6}experience/i)?.[1];
+  const note = el('textarea', { id: 'note', rows: 11, value: coverNote(j), oninput: e => { state.notes[j.id] = e.target.value; save(); } });
+  const chips = (title, list, cls) => list.length ? [el('h3', { textContent: title }), el('p', { className: 'chips' }, ...list.map(s => el('span', { className: cls, textContent: s })))] : [];
+  put($('#detail'),
+    el('button', { id: 'back', textContent: 'Back to jobs', onclick: () => { document.body.classList.remove('reading'); current = null; renderList(); } }),
+    el('h2', { textContent: j.title }),
+    el('p', { className: 'sub', textContent: `${j.company}. ${[MODES[j.mode], j.gig, payText(j) || 'Pay not listed', 'Posted ' + ago(j.posted).toLowerCase(), closesText(j)].filter(Boolean).join(', ')}` }),
+    el('p', { className: 'sub', textContent: `Location: ${j.location}` }),
+    j.posted && days(j.posted) > 30 && el('p', { className: 'note', textContent: 'Still open on the company’s site, but posted over a month ago, so it may be close to filled.' }),
+    j.checkLocation && el('p', { className: 'note', textContent: 'The listing is unclear about which states are allowed. Check that Florida is included before applying.' }),
+    middleman(j) && el('p', { className: 'note', textContent: 'Jobgether posts this for another employer. If the description names the company, applying on that company’s own site is usually better.' }),
+    el('div', { className: 'row' },
+      el('button', { className: 'primary', textContent: 'Apply', onclick: () => apply(j) }),
+      el('button', { textContent: t ? `In my applications: ${STAGES[t.stage]}` : 'Save', onclick: () => { if (t) show('tracker'); else { track(j, 'saved'); open(j, false); renderList(); } } }),
+      el('button', { textContent: 'Not interested', onclick: () => {
+        state.hidden[j.id] = 1; save(); current = null; document.body.classList.remove('reading');
+        $('#detail').replaceChildren(el('p', { className: 'empty', textContent: 'Choose a job to see the details.' })); renderList();
+        toast('Job hidden.', ['Undo', () => { delete state.hidden[j.id]; save(); renderList(); }], ['OK', () => {}]);
+      } })),
+    el('p', { className: 'meta', textContent: j.ats ? 'Opens the company’s own application form, where the autofill helper works best.' : `Opens the listing on ${j.source}, which links to the application.` }),
+    years && el('p', { textContent: `Mentions ${years}+ years of experience.` }),
+    ...(mySkills.length ? [...chips('What you already bring', j.have, 'have'), ...chips('Also mentioned (add to your resume if you have it)', j.lack, '')] : chips('Skills mentioned', j.wants, '')),
+    el('h3', { textContent: 'Cover note' }), el('label', {}, 'A starting point to edit. Clicking Apply copies it once the [brackets] are gone.', note),
+    el('div', { className: 'row' }, el('button', { textContent: 'Copy cover note', onclick: () => copy(note.value, 'Cover note') }),
+      el('button', { textContent: 'Copy AI tailoring prompt', title: 'Paste into Claude or another assistant', onclick: () => copy(tailorPrompt(j), 'Prompt, including the resume text,') })),
+    el('h3', { textContent: 'Job description' }), el('p', { className: 'desc', textContent: j.desc || 'The full description is on the listing page.' }),
+    el('p', {}, el('a', { href: j.url, target: '_blank', rel: 'noopener', textContent: j.ats ? `Read the full posting at ${j.company}` : `Source: ${j.source}` })));
+  document.body.classList.add('reading');
+  if (focus) { renderList(); $('#detail').scrollTop = 0; $('#detail').focus({ preventScroll: true }); if (innerWidth <= 800) scrollTo(0, 0); }
+}
+
+// ---------- tracker ----------
+function counts() {
+  const n = Object.values(state.tracked).filter(t => t.stage !== 'closed').length;
+  $('#trackCount').hidden = !n; $('#trackCount').textContent = n;
+}
+function renderBoard() {
+  const all = Object.values(state.tracked).sort((a, b) => b.date.localeCompare(a.date));
+  $('#board').replaceChildren(...Object.entries(STAGES).map(([key, label]) => {
+    const mine = all.filter(t => t.stage === key);
+    return el('div', {}, el('h3', {}, label + ' ', el('span', { textContent: mine.length })),
+      key === 'saved' && !all.length && el('p', { className: 'empty', textContent: 'Your setlist starts here. Save a job you like and it will show up.' }), ...mine.map(t => {
+      const pick = el('select', { ariaLabel: `Stage for ${t.title}`, onchange: e => { track(t, e.target.value); renderBoard(); renderList(); } },
+        ...Object.entries(STAGES).map(([v, l]) => el('option', { value: v, textContent: l, selected: v === key })));
+      return el('div', { className: 'card' }, el('strong', { textContent: t.title }), el('span', { textContent: t.company }),
+        el('span', { className: 'meta', textContent: `${label} ${ago(t.date).toLowerCase()}` }),
+        key === 'applied' && days(t.date) >= 7 && el('span', { className: 'due', textContent: 'Time to follow up' }), pick,
+        el('textarea', { rows: 2, placeholder: 'Notes, contacts, next step', ariaLabel: `Notes for ${t.title}`, value: t.note || '', oninput: e => { t.note = e.target.value; save(); } }),
+        el('div', { className: 'row', style: 'margin:0' }, t.url && el('a', { href: t.url, target: '_blank', rel: 'noopener', textContent: 'Open listing' }),
+          el('button', { className: 'link', textContent: 'Remove', onclick: () => {
+            delete state.tracked[t.id]; save(); counts(); renderCheer(); renderBoard(); renderList();
+            toast('Removed.', ['Undo', () => { state.tracked[t.id] = t; save(); counts(); renderCheer(); renderBoard(); renderList(); }], ['OK', () => {}]);
+          } })));
+    }));
+  }));
+}
+$('#addJobBtn').onclick = () => { $('#addJob').hidden = !$('#addJob').hidden; $('#addJob input').focus(); };
+$('#addJob').onsubmit = e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target));
+  track({ id: 'own-' + Date.now(), title: d.title, company: d.company, url: /^https?:\/\//i.test(d.url) ? d.url : '' }, 'saved');
+  e.target.reset(); e.target.hidden = true; renderBoard();
+};
+
+// ---------- resume and details ----------
+function renderMe() {
+  $('#resumeText').value = state.resumeText;
+  $('#resumeStatus').textContent = state.resumeFile ? `${state.resumeFile.name} is ready to attach to applications.` : state.resumeText ? 'Using pasted text. Add a file so it can be attached to applications.' : 'No resume added yet.';
+  $('#skills').replaceChildren(...(mySkills.length ? mySkills.map(s => el('span', { className: 'have', textContent: s })) : ['None yet.']));
+  $('#profile').replaceChildren(...FIELDS.map(([k, label, type]) => {
+    const set = e => { state.profile[k] = e.target.value.trim(); if (save()) $('#savedMsg').textContent = 'Saved in this browser.'; renderCheer(); if (['city', 'state', 'zip'].includes(k)) renderElsewhere(); };
+    return el('label', {}, label, Array.isArray(type)
+      ? el('select', { onchange: set }, ...type.map(v => el('option', { value: v, textContent: v || 'Choose', selected: v === (state.profile[k] || '') })))
+      : el('input', { type: type || 'text', value: state.profile[k] || '', oninput: set }));
+  }));
+}
+function useText(text) {
+  state.resumeText = text; score(); save(); renderList(); if (current) open(current, false);
+}
+$('#resumeFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  $('#resumeError').textContent = '';
+  if (file.size > 2e6) { $('#resumeError').textContent = 'That file is over 2 MB. Save a smaller copy and try again.'; return; }
+  $('#resumeStatus').textContent = 'Reading the resume…';
+  try {
+    const text = (await readResume(file)).replace(/[ \t]+/g, ' ').trim();
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+    state.resumeFile = { name: file.name, type: file.type, data };
+    for (const [k, v] of Object.entries(guessDetails(text))) state.profile[k] ||= v;
+    useText(text);
+    if (text.length < 200) $('#resumeError').textContent = 'Very little text was found, so this may be a scanned image. Paste the resume text below so matching works.';
+    else toast(`Look at that: ${mySkills.length} skills found in your resume!`);
+  } catch (err) { $('#resumeError').textContent = err.message || "The file couldn't be read. Paste the text below instead."; }
+  renderMe(); renderCheer();
+};
+let typing;
+$('#resumeText').oninput = e => { clearTimeout(typing); typing = setTimeout(() => {
+  useText(e.target.value);
+  $('#skills').replaceChildren(...mySkills.map(s => el('span', { className: 'have', textContent: s })));
+}, 400); };
+$('#backup').onclick = () => {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' }));
+  el('a', { href: url, download: `shortlist-backup-${new Date().toISOString().slice(0, 10)}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('#restore').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  try {
+    const d = JSON.parse(await file.text());
+    if (d?.picture && !/^data:image\//.test(d.picture)) d.picture = '';
+    if (!d || typeof d.tracked !== 'object' || typeof d.profile !== 'object') throw 0;
+    for (const t of Object.values(d.tracked)) if (!/^https?:\/\//i.test(t.url || '')) t.url = '';
+    const before = state;
+    state = { ...structuredClone(EMPTY), ...d };
+    if (save()) refresh(); else state = before;
+    toast('Backup restored.', ['Undo', () => { state = before; save(); refresh(); }], ['OK', () => {}]);
+  } catch { toast("That file isn't a Shortlist backup."); }
+};
+$('#erase').onclick = () => {
+  if (!confirm('Erase the resume, details and application history from this browser? This cannot be undone without a backup.')) return;
+  state = structuredClone(EMPTY); localStorage.removeItem(KEY); refresh(); toast('Everything was erased.');
+};
+
+// ---------- other sites ----------
+function renderElsewhere() {
+  const p = state.profile, e = encodeURIComponent, role = $('#role').value, q = e(role), slug = role.replace(/ /g, '-');
+  const place = p.zip || (p.city ? `${p.city}, ${p.state || 'FL'}` : 'Tampa, FL'), near = e(place);
+  const employer = n => [n, `https://www.google.com/search?q=${e(`${n} careers ${role} Tampa`)}`];
+  const groups = {
+    'Big job boards': [
+      ['LinkedIn, remote', `https://www.linkedin.com/jobs/search/?keywords=${q}&location=United%20States&f_WT=2&f_TPR=r604800`],
+      ['LinkedIn, hybrid near home', `https://www.linkedin.com/jobs/search/?keywords=${q}&location=${near}&distance=25&f_WT=3&f_TPR=r604800`],
+      ['Indeed, remote', `https://www.indeed.com/jobs?q=${q}&l=Remote&fromage=7`],
+      ['Indeed, near home', `https://www.indeed.com/jobs?q=${q}&l=${near}&radius=35&fromage=7`],
+      ['Google Jobs', `https://www.google.com/search?q=${e(`${role} jobs remote or hybrid near ${place}`)}&udm=8`],
+      ['ZipRecruiter', `https://www.ziprecruiter.com/jobs-search?search=${q}&location=${near}&days=5`],
+      ['Glassdoor', 'https://www.glassdoor.com/Job/index.htm'],
+      ['Monster', `https://www.monster.com/jobs/search?q=${q}&where=${near}`],
+      ['SimplyHired', `https://www.simplyhired.com/search?q=${q}&l=${near}`],
+    ],
+    'Specialist and remote boards': [
+      ['Dice, tech', `https://www.dice.com/jobs?q=${q}&location=${near}&filters.postedDate=SEVEN`],
+      ['Built In, tech companies', `https://builtin.com/jobs/remote?search=${q}`],
+      ['Wellfound, startups', 'https://wellfound.com/jobs'],
+      ['The Muse', `https://www.themuse.com/search/keyword/${slug}`],
+      ['FlexJobs (paid membership)', `https://www.flexjobs.com/search?search=${q}`],
+      ['Idealist, nonprofits', `https://www.idealist.org/en/jobs?q=${q}`],
+    ],
+    'Tampa Bay and government': [
+      ['Employ Florida', 'https://www.employflorida.com'],
+      ['USAJOBS, including MacDill', `https://www.usajobs.gov/search/results/?l=${e('Tampa, Florida')}&k=${q}`],
+      ['City and county jobs', `https://www.governmentjobs.com/jobs?keyword=${q}&location=${near}`],
+      ...['Raymond James', 'Jabil', 'Citi', 'Moffitt Cancer Center', 'Tampa General Hospital', 'BayCare', 'TECO Energy', 'Mosaic', 'University of South Florida'].map(employer),
+    ],
+    'Gig and freelance work': [
+      ['Upwork, newest first', `https://www.upwork.com/nx/search/jobs/?q=${q}&sort=recency`],
+      ['LinkedIn, contract', `https://www.linkedin.com/jobs/search/?keywords=${q}&location=United%20States&f_JT=C&f_WT=2&f_TPR=r604800`],
+      ['Indeed, contract', `https://www.indeed.com/jobs?q=${e(role + ' contract')}&l=Remote&fromage=7`],
+      ['Freelancer', 'https://www.freelancer.com/jobs/project-management/'],
+      ['Fiverr, offer a service', 'https://www.fiverr.com/start_selling'],
+      ['Contra', 'https://contra.com'],
+      ['Toptal, screened freelancers', 'https://www.toptal.com/freelance-jobs'],
+      ['Braintrust', 'https://app.usebraintrust.com/jobs'],
+      ['Catalant, consulting projects', 'https://catalant.com'],
+      ['PeoplePerHour', 'https://www.peopleperhour.com/freelance-jobs'],
+      ['Guru', 'https://www.guru.com/d/jobs/'],
+      ['Belay, remote assistant roles', 'https://belaysolutions.com'],
+    ],
+    'Staffing firms with contract roles': [
+      ['Kforce, based in Tampa', 'https://www.kforce.com'], ['Robert Half', 'https://www.roberthalf.com/us/en/jobs'],
+      ['Insight Global', 'https://insightglobal.com'], ['TEKsystems', 'https://www.teksystems.com'], ['Randstad', 'https://www.randstadusa.com/jobs'],
+    ],
+  };
+  $('#siteGroups').replaceChildren(...Object.entries(groups).map(([name, links]) => el('div', { className: 'panel' }, el('h3', { textContent: name, style: 'margin:0' }),
+    el('ul', { className: 'links' }, ...links.map(([t, href]) => el('li', {}, el('a', { href, target: '_blank', rel: 'noopener', textContent: t })))))));
+}
+$('#role').onchange = renderElsewhere;
+$('#addFromSites').onclick = () => { show('tracker'); $('#addJob').hidden = false; $('#addJob input').focus(); };
+
+// ---------- navigation and start ----------
+function show(view) {
+  document.body.classList.remove('reading');
+  const list = view === 'jobs' || view === 'gigs';
+  for (const v of ['jobs', 'sites', 'tracker', 'me']) $('#' + v).hidden = v === 'jobs' ? !list : v !== view;
+  if (list && area !== view) {
+    area = view; shown = 40; current = null;
+    put($('#detail'), el('p', { className: 'empty', textContent: 'Choose a job to see the details.' }));
+    renderList();
+  }
+  for (const b of document.querySelectorAll('nav button')) b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  if (view === 'tracker') renderBoard();
+  if (view === 'me') renderMe();
+  scrollTo(0, 0);
+}
+function refresh() { renderCheer(); score(); counts(); renderList(); renderElsewhere(); renderMe(); renderBoard(); if (current) open(current, false); }
+document.addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) show(b.dataset.view); });
+for (const id of ['mode', 'kind', 'pay', 'age', 'sort']) {
+  if (state.filters[id]) $('#' + id).value = state.filters[id];
+  $('#' + id).onchange = () => { shown = 40; renderList(); save(); };
+}
+$('#q').oninput = () => { shown = 40; renderList(); };
+$('#more').onclick = () => { shown += 40; renderList(); };
+
+try {
+  const r = await fetch('data/jobs.json', { cache: 'no-cache' });
+  if (!r.ok) throw 0;
+  const d = await r.json();
+  jobs = d.jobs.filter(j => /^https:\/\//.test(j.url));
+  for (const j of jobs) {
+    j.wants = findSkills(j.title + '\n' + j.desc);
+    j.hay = `${j.title} ${j.company} ${j.location} ${j.desc}`.toLowerCase();
+  }
+  $('#updated').textContent = `Listings updated ${new Date(d.updated).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+  if (days(d.updated) >= 3) { $('#stale').hidden = false; $('#stale').textContent = `These listings are ${days(d.updated)} days old, so the daily update may have stopped. Some jobs may be closed.`; }
+} catch { $('#updated').textContent = "Listings couldn't be loaded. Refresh to try again."; }
+refresh();

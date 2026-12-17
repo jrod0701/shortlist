@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Shortlist autofill",
+  "version": "1.0",
+  "description": "Fills job application forms with your saved details. Never submits.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["https://*.greenhouse.io/*", "https://jobs.lever.co/*", "https://jobs.ashbyhq.com/*"],
+  "action": { "default_popup": "popup.html", "default_title": "Shortlist autofill" }
+}

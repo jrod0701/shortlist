@@ -1,0 +1,20 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Autofill test form</title>
+<p>Copies the structure of Greenhouse, Lever and Ashby forms. Used only for testing.</p>
+<form onsubmit="document.title='SUBMITTED';return false">
+<label for="first_name">First Name*</label><input id="first_name" required><br>
+<label for="last_name">Last Name*</label><input id="last_name" required><br>
+<label for="pf">Preferred First Name</label><input id="pf"><br>
+<label for="email">Email*</label><input id="email"><br><label for="phone">Phone*</label><input id="phone" type="tel"><br>
+<label for="country">Country*</label><input id="country" role="combobox" aria-required="true"><br>
+<label for="resume">Attach</label><input id="resume" type="file"><label for="cover_letter">Attach</label><input id="cover_letter" type="file"><br>
+<label for="li">LinkedIn Profile</label><input id="li"><br><label for="cc">Current or most recent company?*</label><input id="cc"><br>
+<label for="ref">Reference name</label><input id="ref"><label for="comp">Company name</label><input id="comp"><br>
+<label for="auth">Are you legally authorized to work in the United States?</label><select id="auth"><option value="">Select</option><option value="1">Yes</option><option value="0">No</option></select><br>
+<label for="combo">Are you authorized to work without sponsorship?</label><select id="combo"><option value="">Select</option><option value="1">Yes</option><option value="0">No</option></select><br>
+<label for="vet">Veteran status</label><select id="vet"><option value="">Select</option><option>Yes</option><option>No</option></select>
+<div class="application-question"><div class="application-label">Full name ✱</div><input name="name"></div>
+<div class="application-question"><div class="application-label">Will you require visa sponsorship?</div><label><input type="radio" name="sp" value="Yes">Yes</label><label><input type="radio" name="sp" value="No">No</label></div>
+<div class="application-question"><div class="application-label">Pronouns</div><label><input type="checkbox" name="pronouns">She/her</label></div>
+<div class="ashby-application-form-field-entry"><label class="ashby-application-form-question-title">Are you currently eligible to work in the United States of America?</label><div class="ashby-application-form-input-yesno"><button type="button" aria-pressed="false" data-option="yes" onclick="this.ariaPressed='true'">Yes</button><button type="button" aria-pressed="false" data-option="no">No</button></div></div>
+<label for="why">Why this role?*</label><textarea id="why" required></textarea><button>Submit</button></form>
+<script src="../fill.js"></script>

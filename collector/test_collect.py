@@ -1,7 +1,7 @@
 import unittest
 from datetime import timedelta
 
-from collect import ADJACENT, CORE, NOW, closing, gig_type, hourly, job, pay, place, reposted
+from collect import ADJACENT, CORE, NOW, PRODUCT, closing, gig_type, hourly, job, pay, place, reposted
 
 
 class Rules(unittest.TestCase):
@@ -21,6 +21,10 @@ class Rules(unittest.TestCase):
             self.assertTrue(CORE.search(t), t)
         for t in ("Implementation Specialist", "Chief of Staff", "Business Analyst II"):
             self.assertTrue(ADJACENT.search(t) and not CORE.search(t), t)
+        for t in ("Product Owner", "Senior Product Manager, Payments", "Technical Product Manager", "Product Owner / Program Manager"):
+            self.assertTrue(PRODUCT.search(t), t)
+        for t in ("Product Marketing Manager", "Product Designer", "Production Manager"):
+            self.assertFalse(PRODUCT.search(t), t)
         for t in ("Software Engineer", "Account Executive", "Product Designer", "Investment Portfolio Manager"):
             self.assertFalse(CORE.search(t) or ADJACENT.search(t), t)
 

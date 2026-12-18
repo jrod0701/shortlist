@@ -5,38 +5,42 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; font-src https://cdn.jsdelivr.net; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#150a26">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <meta name="job-shortlist" content="1">
-<title>Shortlist: project management jobs</title>
-<link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css">
+<title>Shortlist: product and project jobs</title>
+<link rel="icon" href="icon.svg?v=dev">
+<link rel="stylesheet" href="style.css?v=dev">
 </head>
-<body>
+<body data-view="jobs">
 <header class="top">
   <h1>Shortlist</h1>
   <nav aria-label="Sections">
     <button data-view="jobs" aria-current="page">Jobs</button>
-    <button data-view="gigs">Contract and gigs</button>
-    <button data-view="sites">More sites</button>
-    <button data-view="tracker">My applications <span id="trackCount" class="count" hidden></span></button>
-    <button data-view="me">Resume and details</button>
+    <button data-view="gigs"><span class="long">Contract and gigs</span><span class="short">Gigs</span></button>
+    <button data-view="sites"><span class="long">More sites</span><span class="short">Sites</span></button>
+    <button data-view="tracker"><span class="long">My applications</span><span class="short">Tracker</span> <span id="trackCount" class="count" hidden></span></button>
+    <button data-view="me"><span class="long">Resume and details</span><span class="short">Resume</span></button>
   </nav>
   <p id="updated"></p>
+  <button id="help"><span class="long">How it works</span><span class="short">Help</span></button>
 </header>
 
+<div class="cheer" id="cheer">
+  <img class="scene" src="scene.svg?v=dev" alt="">
+  <div><h2 id="hello"></h2><p id="pep"></p></div>
+  <img id="picture" alt="" hidden>
+  <img class="art" src="cat.svg?v=dev" alt="A purple cat in sunglasses playing a yellow bass guitar">
+</div>
 <main>
-  <div class="cheer" id="cheer">
-    <img class="art" src="cat.svg" alt="A purple cat happily playing a yellow bass guitar">
-    <div><h2 id="hello"></h2><p id="pep"></p></div>
-    <img id="picture" alt="" hidden>
-  </div>
   <section id="jobs">
     <div class="filters">
       <label class="grow">Search <input id="q" type="search" placeholder="Title, company or skill"></label>
       <label>Work style
         <select id="mode"><option value="">Any</option><option value="remote">Remote</option><option value="hybrid">Hybrid</option><option value="onsite">On-site</option></select></label>
       <label>Role
-        <select id="kind"><option value="">All roles</option><option value="core">Project and program</option><option value="adjacent">Adjacent</option></select></label>
+        <select id="kind"><option value="">All roles</option><option value="product">Product owner and manager</option><option value="core">Project and program</option><option value="adjacent">Adjacent</option></select></label>
       <label>Pay at least
         <select id="pay"><option value="0">Any</option><option value="60000">$60k</option><option value="80000">$80k</option><option value="100000">$100k</option><option value="120000">$120k</option><option value="150000">$150k</option></select></label>
       <label>Posted
@@ -48,8 +52,8 @@
     <p id="resumeHint" class="hint">Add a resume to see which jobs fit best. <button class="link" data-view="me">Add resume</button></p>
     <div class="split">
       <div class="listcol">
-        <p id="resultCount" role="status"></p>
-        <ul id="list"></ul>
+        <div class="listhead"><p id="resultCount" role="status">Loading jobs</p><button id="clear" class="link" hidden>Clear filters</button></div>
+        <ul id="list"><li class="wait"></li><li class="wait"></li><li class="wait"></li><li class="wait"></li></ul>
         <button id="more" hidden>Show more jobs</button>
         <p id="sitesLink">Looking for LinkedIn, Indeed or Upwork? <button class="link" data-view="sites">Search more sites</button></p>
       </div>
@@ -58,15 +62,14 @@
   </section>
 
   <section id="sites" hidden>
-    <h2>More sites</h2>
     <p>These sites don't offer open listings, so each link opens a search there, limited to recent posts where the site allows it. When something looks good, add it to the tracker.</p>
-    <div class="row"><label>Search for <select id="role"><option>project manager</option><option>program manager</option><option>project coordinator</option><option>implementation manager</option><option>scrum master</option><option>operations manager</option><option>business analyst</option></select></label>
+    <div class="row"><label>Search for <select id="role"><option>product owner</option><option>product manager</option><option>project manager</option><option>program manager</option><option>project coordinator</option><option>implementation manager</option><option>scrum master</option><option>operations manager</option><option>business analyst</option></select></label>
     <button id="addFromSites">Add a job I found</button></div>
     <div id="siteGroups" class="cols"></div>
   </section>
 
   <section id="tracker" hidden>
-    <div class="bar"><h2>My applications</h2><button id="addJobBtn">Add a job from another site</button></div>
+    <div class="bar"><p>Every job you save or apply to, from first look to offer.</p><button id="addJobBtn">Add a job from another site</button></div>
     <form id="addJob" class="panel" hidden>
       <label>Job title <input name="title" required maxlength="160"></label>
       <label>Company <input name="company" required maxlength="120"></label>
@@ -81,6 +84,7 @@
       <div class="panel">
         <h2>Resume</h2>
         <p id="resumeStatus">No resume added yet.</p>
+        <p>Saved only in this browser, so it won’t carry over to your phone or another computer.</p>
         <label class="file">Choose a PDF or Word file <input id="resumeFile" type="file" accept=".pdf,.docx,.txt"></label>
         <p id="resumeError" class="error" role="alert"></p>
         <label>Resume text used for matching <textarea id="resumeText" rows="12" placeholder="Appears here after upload. You can also paste it."></textarea></label>
@@ -108,7 +112,41 @@
     </div>
   </section>
 </main>
+<dialog id="guide" aria-labelledby="guideTitle">
+  <div class="guidehead"><h2 id="guideTitle">How this works</h2><button id="guideClose">Close</button></div>
+  <p>Shortlist gathers product, project and program jobs in one place, ranks them against your resume, and keeps track of where you’ve applied.</p>
+  <h3>Start here</h3>
+  <ol>
+    <li><b>Upload your resume.</b> Use a PDF or Word file. Your contact details fill in from it, so check them and add your ZIP code.</li>
+    <li><b>Browse your matches.</b> Jobs sort by how well they fit. Three to five stars means a good to top match. No stars only means fewer of the same words, so trust your own judgment.</li>
+    <li><b>Apply.</b> The Apply button opens the real application in a new tab. When you come back, say whether you finished and it goes into My applications.</li>
+  </ol>
+  <button id="guideStart" class="primary">Upload my resume</button>
+  <h3>Your information stays on this device</h3>
+  <p>Your resume, details and application history are saved only in this browser. They aren’t sent to this website or anyone else, which also means:</p>
+  <ul>
+    <li>They won’t show up on your phone or another computer. Pick one main device and browser.</li>
+    <li>Clearing your browsing data erases them, and a private window won’t keep them.</li>
+    <li>To keep a copy or move to another device, choose <b>Save backup</b> under Resume and details, then <b>Restore backup</b> on the other one.</li>
+  </ul>
+  <h3>Where the jobs come from</h3>
+  <ul>
+    <li><b>Job boards:</b> Himalayas, We Work Remotely, Jobicy, Remotive, Remote OK and Working Nomads.</li>
+    <li><b>Company career pages:</b> about 145 employers, checked directly.</li>
+    <li><b>Not included:</b> LinkedIn, Indeed, ZipRecruiter, Upwork and similar sites don’t allow it. More sites has ready-made searches for them.</li>
+  </ul>
+  <p>Almost everything collected here is remote. For hybrid jobs near home, use the local searches in More sites and turn on email alerts there.</p>
+  <h3>Keeping it fresh</h3>
+  <p>Listings update twice a day, early morning and midafternoon. Jobs past their closing date are removed, along with older listings. Anything added since your last visit is marked New. A filled job can still slip through now and then.</p>
+  <h3>Worth knowing</h3>
+  <ul>
+    <li>Cover notes are a starting point. Add something personal before you send one.</li>
+    <li>The optional Chrome helper fills in many application forms, but it never submits. Check every answer first.</li>
+    <li>Never pay to apply, and don’t give out bank details or your Social Security number before you have a real, verified offer.</li>
+  </ul>
+</dialog>
 <div id="toast" role="status" hidden></div>
-<script type="module" src="app.js"></script>
+<div id="mission" role="status" hidden></div>
+<script type="module" src="app.js?v=dev"></script>
 </body>
 </html>

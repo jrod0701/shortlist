@@ -5,7 +5,7 @@
   <path d="M68 58 66 18l30 20zM152 58l2-40-30 20z" fill="#7a52cc"/>
   <path d="M75 45 73 29l13 9zM145 45l2-16-13 9z" fill="#f3a6c8"/>
   <ellipse cx="110" cy="70" rx="48" ry="40" fill="#7a52cc"/>
-  <path d="M82 68q9-10 18 0M120 68q9-10 18 0" fill="none" stroke="#ffd65c" stroke-width="4.500" stroke-linecap="round"/>
+  <defs><linearGradient id="l" x2="0" y2="1"><stop stop-color="#ff4f9a"/><stop offset="1" stop-color="#ffb35c"/></linearGradient></defs><path d="M62 58h96" stroke="#150a26" stroke-width="5"/><path d="M72 56h34v9q0 13-16 13T72 66zM114 56h34v10q0 12-18 12t-16-13z" fill="url(#l)" stroke="#150a26" stroke-width="4" stroke-linejoin="round"/><path d="M79 61l8 0M121 61h8" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".8"/>
   <path d="M105 79h10l-5 6z" fill="#f3a6c8"/>
   <path d="M110 85q-7 9-14 2M110 85q7 9 14 2" fill="none" stroke="#e9defa" stroke-width="2.500" stroke-linecap="round"/>
   <path d="M74 80 50 76M74 87l-23 5M146 80l24-4M146 87l23 5" stroke="#cbb6ee" stroke-width="2" stroke-linecap="round"/>

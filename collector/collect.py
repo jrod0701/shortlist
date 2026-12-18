@@ -1,4 +1,4 @@
-"""Collects project-management and adjacent jobs from public job feeds.
+"""Collects product, project and program management and adjacent jobs from public job feeds.
 
 Standard library only. Writes site/data/jobs.json.
 Optional, for more hybrid and on-site Tampa Bay jobs (free keys):
@@ -34,11 +34,14 @@ CORE = re.compile(
     r"|\b(manager|director|head|lead|coordinator|specialist),?\s+(of\s+)?(\w+\s+){0,2}(project|program)s?\b(?!\w)"
     r"|\bpmo\b|\bscrum master\b|\bagile (coach|delivery|lead|project)\b|\b(service|technical|software|agile) delivery manager\b"
     r"|\bdelivery manager\b|\btpm\b", re.I)
+PRODUCT = re.compile(
+    r"\bproduct owner\b|\bproduct manager\b|\bmanager,? (of )?product\b(?! marketing)|\bproduct management\b|\bproduct lead\b", re.I)
 ADJACENT = re.compile(
     r"\bimplementation (manager|specialist|consultant|lead|coordinator|project)\b|\bonboarding (manager|specialist|lead)\b"
     r"|\b(business|product|project|program|revenue|sales|people|marketing|clinical|strategic|strategy (and|&)) operations (manager|lead|specialist|analyst|associate)\b"
     r"|\b(business|product) ops\b|\boperations (manager|lead|coordinator|specialist)\b|\bstrategy (and|&) operations\b"
-    r"|\bchief of staff\b|\bbusiness (systems )?analyst\b|\bchange (management|manager)\b|\bproduct owner\b"
+    r"|\bchief of staff\b|\bbusiness (systems )?analyst\b|\bchange (management|manager)\b|\btechnical account manager\b"
+    r"|\bintegrations? (manager|specialist|analyst|lead|consultant)\b|\bproduct (analyst|specialist)\b"
     r"|\b(process|continuous) improvement\b|\bengagement manager\b|\brelease manager\b|\btransformation (manager|lead)\b"
     r"|\bclient (services|delivery|success) manager\b|\bcustomer success manager\b|\bresource manager\b|\bevents? manager\b", re.I)
 # Only accepted when the work is contract, freelance or part-time.
@@ -226,7 +229,7 @@ def reposted(desc):
 def job(source, title, company, url, location, desc, date, remote=False, hybrid=False, lo=None, hi=None, ats=None,
         etype=None, closes=None, rate=None):
     title = re.sub(r"\s+", " ", html.unescape(title or "")).strip()
-    kind = None if EXCLUDE.search(title) else "core" if CORE.search(title) else "adjacent" if ADJACENT.search(title) else None
+    kind = None if EXCLUDE.search(title) else "product" if PRODUCT.search(title) else "core" if CORE.search(title) else "adjacent" if ADJACENT.search(title) else None
     gig = gig_type(etype, title)
     if not kind and gig and GIG_EXTRA.search(title) and not EXCLUDE.search(title):
         kind = "adjacent"
@@ -251,7 +254,8 @@ def job(source, title, company, url, location, desc, date, remote=False, hybrid=
         check = True
     # Gig posts are often repeated once per city ("Virtual Assistant - Omaha"), so ignore the suffix.
     same = re.split(r"\s[-–]\s", title)[0] if gig else title
-    key = re.sub(r"\W+", "", (company + same).lower())
+    firm = re.sub(r"\b(inc|llc|ltd|corp|corporation|company|co|systems)\b\.?", "", company, flags=re.I).strip(" ,.") or company
+    key = re.sub(r"\W+", "", (firm + same).lower())
     return {"id": hashlib.sha1(key.encode()).hexdigest()[:12], "title": title, "company": company, "kind": kind,
             "mode": mode, "checkLocation": check, "location": re.sub(r"\s+", " ", location or "Remote")[:160],
             "url": url, "source": source, "ats": ats, "pay": pay(desc, lo, hi),
@@ -312,7 +316,8 @@ def lever(slug):
 
 def himalayas():
     out = []
-    for q in ("project manager", "program manager", "project coordinator", "implementation manager", "scrum master",
+    for q in ("product owner", "product manager", "technical product manager", "project manager", "program manager",
+              "project coordinator", "implementation manager", "scrum master", "technical account manager",
               "operations manager", "business analyst", "chief of staff", "freelance project manager", "contract project manager",
               "virtual assistant", "operations consultant", "part time coordinator"):
         for page in (1, 2, 3):
@@ -330,7 +335,7 @@ def himalayas():
 
 def jobicy():
     out, seen = [], set()
-    for tag in ("project manager", "program manager", "operations", "implementation", "business analyst", "scrum"):
+    for tag in ("product owner", "product manager", "project manager", "program manager", "operations", "implementation", "business analyst", "scrum"):
         d = get_json("https://jobicy.com/api/v2/remote-jobs?" + urllib.parse.urlencode({"count": 50, "geo": "usa", "tag": tag}))
         for j in d.get("jobs") or []:
             if j["id"] in seen:
@@ -372,7 +377,7 @@ def workingnomads():
 
 def adzuna():
     out = []
-    for q in ("project manager", "program manager", "project coordinator", "implementation manager", "operations manager", "scrum master"):
+    for q in ("product owner", "product manager", "project manager", "program manager", "project coordinator", "implementation manager"):
         for page in (1, 2):
             d = get_json("https://api.adzuna.com/v1/api/jobs/us/search/%d?" % page + urllib.parse.urlencode({
                 "app_id": os.environ["ADZUNA_APP_ID"], "app_key": os.environ["ADZUNA_APP_KEY"], "what_phrase": q, "where": AREA,

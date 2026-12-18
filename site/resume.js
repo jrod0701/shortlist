@@ -52,6 +52,7 @@ async function docxText(buf) {
   throw new Error("This Word file couldn't be read. Try saving it as a PDF.");
 }
 
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen'];
 export function guessDetails(text) {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   const out = {
@@ -59,6 +60,14 @@ export function guessDetails(text) {
     phone: text.match(/(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/)?.[0].trim(),
     linkedin: text.match(/(?:www\.)?linkedin\.com\/in\/[\w%-]+/i)?.[0],
   };
+  const years = text.match(/\b(\d{1,2}|[a-z]+)\+? years\b/i)?.[1].toLowerCase();
+  if (years) out.years = /^\d+$/.test(years) ? years : WORDS.indexOf(years) > 0 ? String(WORDS.indexOf(years)) : '';
+  const place = lines.slice(0, 6).join(' | ').match(/([A-Z][A-Za-z. ]+), ([A-Z]{2})\b/);
+  if (place) [out.city, out.state] = [place[1].trim(), place[2]];
+  // First job under Experience, written as "Title | Company".
+  const at = lines.findIndex(l => /^(professional |work )?experience$/i.test(l));
+  const job = at >= 0 && lines.slice(at + 1, at + 3).join(' ').match(/^([^|]{4,70}?) \| ([^|(]{2,50}?)(?= \(| \||  | (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{4})/);
+  if (job) [out.currentTitle, out.currentCompany] = [job[1].trim(), job[2].trim()];
   if (out.linkedin) out.linkedin = 'https://' + out.linkedin;
   const name = (lines[0] || '').split(/[|,•]/)[0].trim().split(/\s+/);
   if (name.length >= 2 && name.length <= 4 && name.every(w => /^[A-Za-z.'’-]+$/.test(w)) && !/resume|curriculum/i.test(name.join(' '))) {
@@ -71,18 +80,41 @@ export function guessDetails(text) {
 
 const S = (label, re) => [label, new RegExp(re || `\\b${label}\\b`, 'i')];
 export const SKILLS = [
-  S('PMP', '\\bPMP\\b'), S('CAPM', '\\bCAPM\\b'), S('CSM / Scrum certification', '\\bCSM\\b|certified scrum|\\bPSM\\b'), S('PRINCE2'), S('Six Sigma', 'six sigma|\\blean\\b'),
+  S('PMP', '\\bPMP\\b'), S('CAPM', '\\bCAPM\\b'), S('CSPO', '\\bCSPO\\b|certified scrum product owner|\\bPSPO\\b'), S('CSM', '\\bCSM\\b|certified scrum ?master|\\bPSM\\b'), S('PRINCE2'), S('Six Sigma', 'six sigma|\\blean (manufacturing|method|process|certif)'),
+  S('Backlog management', 'backlog'), S('User stories', 'user stor(y|ies)|acceptance criteria'), S('Product ownership', 'product owner(ship)?\\b'), S('Prioritization', 'prioriti[sz]'),
+  S('Release management', 'release (management|calendar|planning|notes)|go-live'), S('Integrations', '\\bAPIs?\\b|integrations?\\b'), S('EDI', '\\bEDI\\b'), S('Mobile apps', 'mobile (app|product|inventory)|\\biOS\\b|\\bAndroid\\b'),
+  S('AI and machine learning', '\\bAI\\b|machine learning|\\bLLMs?\\b'), S('Offshore teams', 'offshore|distributed (development|engineering) teams?'), S('B2B', '\\bB2B\\b'), S('Retail and restaurants', '\\bretail(ers?)?\\b|restaurants?|hospitality|point[- ]of[- ]sale|\\bPOS\\b'),
+  S('Food and beverage', 'beverages?|\\bCPG\\b|consumer packaged'), S('Inventory', 'inventory'), S('Customer support', 'customer support|technical support|zendesk'), S('Account management', 'account manage(r|ment)'),
+  S('Product strategy', 'product (strategy|vision)'), S('User research', 'user research|customer (discovery|interviews|research)|product discovery|usability'), S('Experimentation', 'a/b test|experimentation'), S('OKRs', '\\bOKRs?\\b'), S('Figma'), S('Wireframes', 'wireframes?|prototyp'),
   S('Agile'), S('Scrum'), S('Kanban'), S('Waterfall'), S('SAFe', 'scaled agile|\\bSAFe\\b(?= |,)(?=.{0,40}(agile|framework|certif))'), S('SDLC', '\\bSDLC\\b|software development life'),
   S('Jira'), S('Confluence'), S('Asana'), S('Smartsheet'), S('MS Project', '(ms|microsoft) project'), S('Monday.com', 'monday\\.com'), S('Trello'), S('ClickUp'), S('Wrike'), S('Notion'),
   S('Excel'), S('Power BI', 'power ?bi'), S('Tableau'), S('SQL'), S('SharePoint'), S('Visio'), S('Salesforce'), S('ServiceNow', 'service ?now'), S('SAP', '\\bSAP\\b'), S('Workday'), S('NetSuite'), S('HubSpot'), S('Procore'),
-  S('Budgeting', 'budget'), S('Forecasting', 'forecast'), S('Scheduling', 'schedul|timeline'), S('Risk management', 'risk (management|mitigation|register|assessment)|(manage|mitigate|identify)\\w* (project )?risks?'),
+  S('Budgeting', 'budget'), S('Forecasting', 'forecast'), S('Scheduling', 'schedul|timeline'), S('Risk management', 'risk (and \\w+ )?(management|mitigation|register|assessment)|(manage|mitigate|identify)\\w* (project )?risks?'),
   S('Stakeholder management', 'stakeholder'), S('Scope management', '\\bscope\\b'), S('Resource planning', 'resource (plan|allocat|manage)'), S('Change management', 'change (management|control)'),
   S('Vendor management', 'vendor|supplier|subcontractor'), S('Contracts', '\\bcontracts?\\b(?! (position|role|to hire))|\\bSOWs?\\b|statements? of work'), S('Procurement'), S('Reporting', 'status report|dashboards?|\\bKPIs?\\b|\\breporting\\b'),
   S('Cross-functional teams', 'cross[- ]functional'), S('Leading teams', '(led|lead|leading|manag(ed|ing)|supervis\\w+) (a |an |the )?(\\w+ ){0,3}teams?'), S('Process improvement', 'process (improvement|optimization)|continuous improvement|streamlin'),
-  S('Requirements gathering', 'requirements? (gather|analys|defin|document)|business requirements|user stories'), S('Documentation', 'documentation|\\bSOPs?\\b'), S('Training', '\\btrain(ing|ed)\\b'), S('Implementation', 'implementations?\\b'), S('Onboarding'),
+  S('Requirements gathering', 'requirements? (gather|analys|defin|document|and workflows)|(business|clear|product|technical|functional) requirements|wrote the requirements'), S('Documentation', 'documentation|\\bSOPs?\\b'), S('Training', '\\btrain(ing|ed)\\b'), S('Implementation', 'implementations?\\b'), S('Onboarding'),
   S('Customer facing', 'client[- ]facing|customer[- ]facing|client relationship'), S('Executive communication', 'executives?\\b|c-suite|senior leadership'), S('Roadmaps', 'road ?maps?'), S('Quality assurance', 'quality (assurance|control)|\\bUAT\\b|acceptance testing'),
   S('Governance'), S('Portfolio management', 'portfolio'), S('PMO', '\\bPMO\\b|project management office'), S('Strategic planning', 'strategic plan'), S('Data analysis', 'data analy|analytics'),
   S('Healthcare', 'healthcare|\\bclinical\\b|\\bHIPAA\\b|\\bEHR\\b'), S('Finance industry', 'financial services|banking|fintech'), S('Insurance industry', 'insurance (industry|carrier|company|products)|\\bclaims\\b'), S('Construction'), S('Government', 'federal|government|public sector'), S('Marketing', 'marketing (campaign|team|project)s?'),
-  S('Events', 'event (planning|management)'), S('Logistics', 'logistics|supply chain'), S('SaaS', '\\bSaaS\\b'), S('Cloud', '\\bAWS\\b|\\bAzure\\b|cloud (migration|infrastructure|platform)'), S('AI tools', '\\b(generative )?AI\\b (tools|projects)|\\bLLMs?\\b'),
+  S('Events', 'event (planning|management)'), S('Logistics', 'logistics|supply chain'), S('SaaS', '\\bSaaS\\b'), S('Cloud', '\\bAWS\\b|\\bAzure\\b|cloud (migration|infrastructure|platform)'),
 ];
 export const findSkills = text => SKILLS.filter(([, re]) => re.test(text)).map(([l]) => l);
+
+// Certifications the resume describes as planned or in progress. These must never be presented as earned.
+export const inProgress = text => ['PMP', 'CAPM', 'CSPO', 'CSM'].filter(c => {
+  const mentions = text.split(/\n|(?<=[.;]) /).filter(l => new RegExp(`\\b${c}\\b`).test(l));
+  return mentions.some(l => /candidate|planned|in progress|pursuing|expected|scheduled|studying/i.test(l));
+});
+const FAMILIES = { product: /product (owner|manager)/gi, core: /(project|program) (manager|coordinator|lead)|scrum master|delivery (manager|lead)/gi };
+// Which kind of role the resume leans toward, by how often it names each.
+export const roleFocus = text => {
+  const n = Object.fromEntries(Object.entries(FAMILIES).map(([k, re]) => [k, (text.match(re) || []).length]));
+  return n.product > n.core ? 'product' : 'core';
+};
+export const hasDegree = text => /bachelor|master'?s degree|\bB\.?[AS]\.?\b,? |\bMBA\b/i.test(text);
+export function asks(desc) {
+  const years = desc.match(/(\d{1,2})\s?\+?\s?(?:(?:-|–|to)\s?\d{1,2}\s?\+?\s?)?years?[’']? (?:of )?(?:\w+[ ,/-]+){0,6}experience/i)?.[1];
+  const line = desc.split(/\n|(?<=[a-z]\.) /).find(l => /bachelor|\bBA\/BS\b|\bBS\/BA\b|undergraduate degree|4-year degree/i.test(l)) || '';
+  return { years: +years || 0, degree: !line ? '' : /equivalent|experience in lieu|commensurate|preferred|a plus|nice to have|or (related|relevant) experience/i.test(line) ? 'flexible' : 'required' };
+}

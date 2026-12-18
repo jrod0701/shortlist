@@ -1,6 +1,6 @@
 # Shortlist
 
-A personal job board for project management and nearby roles: remote anywhere in the US, or hybrid and on-site around Tampa Bay.
+A personal job board for product owner, product, project and program management, and nearby roles: remote anywhere in the US, or hybrid and on-site around Tampa Bay.
 
 ## Put it online (free, GitHub Pages)
 
@@ -9,11 +9,11 @@ A personal job board for project management and nearby roles: remote anywhere in
 3. In the repository, open **Settings, Pages** and set **Source** to **GitHub Actions**.
 4. Open **Actions, Update jobs and publish, Run workflow**. The site address appears when it finishes. After that it updates twice a day.
 
-## Add local hybrid jobs (free keys, recommended)
+## Add local hybrid jobs (optional keys)
 
 The open feeds are almost all remote. These two add Tampa Bay jobs:
 
-- **Adzuna**: register at https://developer.adzuna.com for an app ID and key.
+- **Adzuna**: register at https://developer.adzuna.com for an app ID and key. It may ask for a payment card.
 - **USAJOBS**: request a key at https://developer.usajobs.gov.
 
 Add them under **Settings, Secrets and variables, Actions** as `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `USAJOBS_API_KEY` and `USAJOBS_EMAIL` (the email used to request the USAJOBS key).

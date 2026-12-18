@@ -1,8 +1,8 @@
-import { readResume, guessDetails, findSkills } from './resume.js';
+import { readResume, guessDetails, findSkills, inProgress, roleFocus, hasDegree, asks } from './resume.js?v=dev';
 
 const $ = s => document.querySelector(s);
 const KEY = 'shortlist.v1';
-const EMPTY = { profile: {}, resumeText: '', resumeFile: null, tracked: {}, hidden: {}, picture: '', notes: {}, filters: {} };
+const EMPTY = { profile: {}, resumeText: '', resumeFile: null, tracked: {}, hidden: {}, picture: '', notes: {}, filters: {}, visit: '', lastVisit: '', guided: false };
 const STAGES = { saved: 'Saved', applied: 'Applied', interview: 'Interviewing', offer: 'Offer', closed: 'Closed' };
 const MODES = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site, ask about hybrid' };
 const FIELDS = [
@@ -49,8 +49,15 @@ const closesText = j => {
   return left <= 0 ? 'Closes today' : left === 1 ? 'Closes tomorrow' : left <= 10 ? `Closes in ${left} days` : `Closes ${new Date(j.closes + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
 };
 
+// "New" means first collected since the previous visit; a visit ends after four quiet hours.
+if (!state.visit || Date.now() - new Date(state.visit) > 4 * 36e5) state.lastVisit = state.visit;
+state.visit = new Date().toISOString();
+save();
+
 // ---------- encouragement ----------
 const PEP = [
+  'New day, new missions. Pick one that looks good and go get it.',
+  'You’re the main character. These companies just don’t know it yet.',
   "You keep projects on track for a living. This is one more project, and you're the right person to run it.",
   "You don't need to meet every bullet point. If you can do most of the job, go for it.",
   'One good application today counts. So does a break with a cat.',
@@ -65,7 +72,8 @@ const PEP = [
 const MILESTONES = { 1: 'First one done! That’s the hardest one.', 5: 'Five applications! You’ve found your rhythm.', 10: 'Ten applications! Encore!', 25: 'Twenty-five! That is serious dedication.', 50: 'Fifty! You’re a headliner.' };
 function renderCheer() {
   const name = state.profile.firstName, h = new Date().getHours();
-  $('#hello').textContent = `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${name ? ', ' + name : ''}. You’ve got this!`;
+  const view = document.body.dataset.view, titles = { sites: 'More sites', tracker: 'My applications', me: 'Resume and details' };
+  $('#hello').textContent = titles[view] || `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${name ? ', ' + name : ''}. You’ve got this!`;
   const week = Object.values(state.tracked).filter(t => t.appliedOn && days(t.appliedOn) < 7).length;
   $('#pep').textContent = (week ? `${week} ${week === 1 ? 'application' : 'applications'} in the last week. Nice work! ` : '') + PEP[Math.floor(Date.now() / 864e5) % PEP.length];
   $('#picture').hidden = $('#pictureClear').hidden = !state.picture;
@@ -76,10 +84,18 @@ function celebrate(stage, job) {
   const msg = { applied: MILESTONES[sent] || `Sent! ${job.company} would be lucky to have you.`, interview: `An interview with ${job.company}! They already see it. Go show them.`,
     offer: `An offer from ${job.company}! You did it!`, closed: 'Not this one, and that’s okay. It says nothing about how good you are. On to the next.' }[stage];
   if (!msg) return;
-  toast(msg);
+  const big = { applied: 'Mission passed', interview: 'Next mission', offer: 'You made it' }[stage];
+  if (!big) toast(msg);
+  else {
+    const m = $('#mission').cloneNode(); // a fresh node restarts the animation
+    $('#mission').replaceWith(m);
+    m.append(el('b', { textContent: big }), el('span', { textContent: msg }));
+    m.hidden = false;
+    setTimeout(() => { m.hidden = true; m.replaceChildren(); }, 3600);
+  }
   if (stage === 'closed') { document.querySelectorAll('.note-fly').forEach(n => n.remove()); return; }
   for (let i = 0; i < (stage === 'offer' ? 24 : 9); i++) {
-    const n = el('span', { className: 'note-fly', textContent: ['🎵', '💜', '🐾', '🎸', '🐱'][i % 5], ariaHidden: 'true' });
+    const n = el('span', { className: 'note-fly', textContent: ['🌴', '💗', '🎸', '🐾', '🦩'][i % 5], ariaHidden: 'true' });
     n.style.left = Math.random() * 92 + 'vw'; n.style.animationDelay = Math.random() * .7 + 's';
     document.body.append(n); setTimeout(() => n.remove(), 3500);
   }
@@ -101,15 +117,26 @@ $('#pictureClear').onclick = () => { state.picture = ''; save(); renderCheer(); 
 
 // ---------- matching ----------
 const middleman = j => j.company === 'Jobgether'; // posts for employers it doesn't name
+const SENIOR = /\b(principal|director|head of|vice president|vp|staff|distinguished|group product)\b/i;
+let planned = [];
 function score() {
-  mySkills = findSkills(state.resumeText);
-  const mine = new Set(mySkills);
+  const text = state.resumeText, focus = text ? roleFocus(text) : 'product';
+  planned = inProgress(text);
+  mySkills = findSkills(text).filter(s => !planned.includes(s));
+  const mine = new Set(mySkills), degree = hasDegree(text), years = +state.profile.years || 0;
   for (const j of jobs) {
     j.have = j.wants.filter(s => mine.has(s));
     j.lack = j.wants.filter(s => !mine.has(s));
-    const cover = j.have.length / Math.max(j.wants.length, 5);
-    j.score = (mine.size ? cover * 70 : 0) + (j.kind === 'core' ? 20 : 8) + Math.max(0, 10 - (j.posted ? days(j.posted) : 20) / 3) - (middleman(j) ? 12 : 0);
-    j.fit = !mine.size ? '' : j.score >= 72 ? 'Strong match' : j.score >= 55 ? 'Good match' : '';
+    const cover = j.have.length / Math.max(j.wants.length, 6);
+    j.score = (mine.size ? cover * 64 : 0) + (j.kind === focus ? 26 : j.kind === 'adjacent' ? 8 : 18)
+      + Math.max(0, 10 - (j.posted ? days(j.posted) : 20) / 3) - (middleman(j) ? 12 : 0);
+    if (mine.size) {
+      if (j.asks.degree === 'required' && !degree) j.score -= 12;
+      if (years && j.asks.years > years) j.score -= Math.min(20, (j.asks.years - years) * 5);
+      if (SENIOR.test(j.title)) j.score -= 10;
+    }
+    j.stars = !mine.size ? 0 : j.score >= 82 ? 5 : j.score >= 72 ? 4 : j.score >= 60 ? 3 : j.score >= 45 ? 2 : 1;
+    j.fit = ['', '', '', 'Good match', 'Strong match', 'Top match'][j.stars];
   }
 }
 
@@ -125,15 +152,19 @@ function filtered() {
     && words.every(w => j.hay.includes(w)))
     .sort((a, b) => f.sort === 'new' ? (b.posted || '').localeCompare(a.posted || '') || b.score - a.score : b.score - a.score);
 }
+const starRow = j => j.stars >= 3 && el('span', { className: 'stars', role: 'img', ariaLabel: `${j.stars} of 5 stars for fit` }, '★'.repeat(j.stars), el('i', { textContent: '★'.repeat(5 - j.stars) }));
+const isNew = j => state.lastVisit && j.firstSeen > state.lastVisit;
 function renderList() {
   const found = filtered();
+  $('#clear').hidden = !['q', 'mode', 'kind'].some(k => $('#' + k).value) && !+$('#pay').value && !+$('#age').value;
   $('#resumeHint').hidden = !!state.resumeText;
   $('#resultCount').textContent = found.length ? `${found.length} ${area === 'gigs' ? 'contract, freelance and part-time' : 'full-time'} ${found.length === 1 ? 'role' : 'roles'}` + (+$('#pay').value ? '. Jobs that don’t list pay are left out.' : '')
     : $('#mode').value === 'hybrid' || $('#mode').value === 'onsite' ? 'No local jobs in the current listings. Try the Tampa Bay links under More sites.' : 'No jobs match. Try widening the filters.';
   $('#list').replaceChildren(...found.slice(0, shown).map(j => {
     const stage = state.tracked[j.id]?.stage;
     const b = el('button', { onclick: () => open(j) },
-      (stage || j.fit) && el('span', { className: 'tag' + (!stage && j.fit === 'Strong match' ? ' strong' : ''), textContent: stage ? STAGES[stage] : j.fit }),
+      (stage || j.stars >= 3 || isNew(j)) && el('span', { className: 'flags' }, starRow(j), j.fit && el('span', { className: 'fit', textContent: j.fit }),
+        stage ? el('span', { className: 'tag', textContent: STAGES[stage] }) : isNew(j) && el('span', { className: 'tag new', textContent: 'New' })),
       el('strong', { textContent: j.title }), el('span', { textContent: j.company }),
       el('span', { className: 'meta', textContent: [MODES[j.mode], j.gig, payText(j), ago(j.posted), j.closes && days(j.closes) >= -10 ? closesText(j) : ''].filter(Boolean).join(', ') }));
     if (current?.id === j.id) b.setAttribute('aria-current', 'true');
@@ -145,9 +176,9 @@ function renderList() {
 // ---------- one job ----------
 function coverNote(j) {
   if (state.notes[j.id]) return state.notes[j.id];
-  const p = state.profile, top = j.have.filter(s => !/PMP|CAPM|certification|PRINCE2|Six Sigma|SAFe|industry|Customer facing/.test(s)).slice(0, 3).map(s => /^[A-Z][a-z]/.test(s) && !/Jira|Confluence|Asana|Smartsheet|Excel|Scrum|Agile|Kanban|Trello|Tableau|Salesforce|Notion|Power|Visio|Workday|Monday|Six|Click|Wrike|Share|Service|Net|Hub|Procore/.test(s) ? s.toLowerCase() : s);
+  const p = state.profile, top = j.have.filter(s => !/PMP|CAPM|CSPO|CSM|PRINCE2|Product ownership|Food and|Retail and|B2B|SaaS|Six Sigma|Six Sigma|SAFe|industry|Customer facing/.test(s)).slice(0, 3).map(s => /^[A-Z][a-z]/.test(s) && !/Jira|Confluence|Asana|Smartsheet|Excel|Scrum|Agile|Kanban|Trello|Tableau|Salesforce|Notion|Power|Visio|Workday|Monday|Six|Click|Wrike|Share|Service|Net|Hub|Procore/.test(s) ? s.toLowerCase() : s);
   const listed = top.length > 1 ? top.slice(0, -1).join(', ') + ' and ' + top.at(-1) : top[0];
-  const bg = p.currentTitle ? `I'm a ${p.currentTitle}${p.years ? ` with ${p.years} years of experience` : ''}` : p.years ? `I have ${p.years} years of project management experience` : 'My background is in project management';
+  const bg = p.currentTitle ? `I'm a ${p.currentTitle}${p.years ? ` with ${p.years} years of experience` : ''}` : p.years ? `I have ${p.years} years of relevant experience` : `My background is in ${j.kind === 'product' ? 'product' : 'project'} management`;
   return `Hello ${j.company} team,\n\nI'm applying for the ${j.title} role. ${bg}${listed ? `, and my work has involved ${listed}, which your posting asks for` : ''}.\n\n[Add one result you're proud of that relates to this job.]\n\n`
     + `I'd welcome the chance to talk about how I could help.\n\nThank you,\n${[p.firstName, p.lastName].filter(Boolean).join(' ') || '[Your name]'}${p.phone ? '\n' + p.phone : ''}${p.email ? '\n' + p.email : ''}`;
 }
@@ -172,13 +203,13 @@ function apply(j) {
 function open(j, focus = true) {
   current = j;
   const t = state.tracked[j.id];
-  const years = j.desc.match(/(\d{1,2})\s?\+?\s?(?:(?:-|–|to)\s?\d{1,2}\s?\+?\s?)?years?[’']? (?:of )?(?:\w+[ ,/-]+){0,6}experience/i)?.[1];
   const note = el('textarea', { id: 'note', rows: 11, value: coverNote(j), oninput: e => { state.notes[j.id] = e.target.value; save(); } });
   const chips = (title, list, cls) => list.length ? [el('h3', { textContent: title }), el('p', { className: 'chips' }, ...list.map(s => el('span', { className: cls, textContent: s })))] : [];
   put($('#detail'),
     el('button', { id: 'back', textContent: 'Back to jobs', onclick: () => { document.body.classList.remove('reading'); current = null; renderList(); } }),
+    j.stars >= 3 && el('div', { className: 'flags' }, starRow(j), j.fit && el('span', { className: 'fit', textContent: j.fit })),
     el('h2', { textContent: j.title }),
-    el('p', { className: 'sub', textContent: `${j.company}. ${[MODES[j.mode], j.gig, payText(j) || 'Pay not listed', 'Posted ' + ago(j.posted).toLowerCase(), closesText(j)].filter(Boolean).join(', ')}` }),
+    el('p', { className: 'sub', textContent: `${j.company.replace(/\.$/, '')}. ${[MODES[j.mode], j.gig, payText(j) || 'Pay not listed', 'Posted ' + ago(j.posted).toLowerCase(), closesText(j)].filter(Boolean).join(', ')}` }),
     el('p', { className: 'sub', textContent: `Location: ${j.location}` }),
     j.posted && days(j.posted) > 30 && el('p', { className: 'note', textContent: 'Still open on the company’s site, but posted over a month ago, so it may be close to filled.' }),
     j.checkLocation && el('p', { className: 'note', textContent: 'The listing is unclear about which states are allowed. Check that Florida is included before applying.' }),
@@ -192,8 +223,11 @@ function open(j, focus = true) {
         toast('Job hidden.', ['Undo', () => { delete state.hidden[j.id]; save(); renderList(); }], ['OK', () => {}]);
       } })),
     el('p', { className: 'meta', textContent: j.ats ? 'Opens the company’s own application form, where the autofill helper works best.' : `Opens the listing on ${j.source}, which links to the application.` }),
-    years && el('p', { textContent: `Mentions ${years}+ years of experience.` }),
-    ...(mySkills.length ? [...chips('What you already bring', j.have, 'have'), ...chips('Also mentioned (add to your resume if you have it)', j.lack, '')] : chips('Skills mentioned', j.wants, '')),
+    j.asks.years > 0 && el('p', { textContent: `Mentions ${j.asks.years}+ years of experience.` }),
+    state.resumeText && !hasDegree(state.resumeText) && j.asks.degree && el('p', { className: 'note', textContent: j.asks.degree === 'flexible'
+      ? 'Mentions a bachelor’s degree, but the wording looks flexible. Your experience may count instead.'
+      : 'Lists a bachelor’s degree. Many employers bend on this for solid experience, so it can still be worth a try.' }),
+    ...(mySkills.length ? [...chips('What you already bring', j.have, 'have'), ...chips('Also mentioned (add to your resume if you have it)', j.lack.map(s => planned.includes(s) ? s + ' (in progress)' : s), '')] : chips('Skills mentioned', j.wants, '')),
     el('h3', { textContent: 'Cover note' }), el('label', {}, 'A starting point to edit. Clicking Apply copies it once the [brackets] are gone.', note),
     el('div', { className: 'row' }, el('button', { textContent: 'Copy cover note', onclick: () => copy(note.value, 'Cover note') }),
       el('button', { textContent: 'Copy AI tailoring prompt', title: 'Paste into Claude or another assistant', onclick: () => copy(tailorPrompt(j), 'Prompt, including the resume text,') })),
@@ -353,14 +387,22 @@ $('#role').onchange = renderElsewhere;
 $('#addFromSites').onclick = () => { show('tracker'); $('#addJob').hidden = false; $('#addJob input').focus(); };
 
 // ---------- navigation and start ----------
+const wide = () => innerWidth > 800;
+function openFirst() { // fill the reading pane on wide screens
+  const j = !current && wide() && filtered()[0];
+  if (j) { open(j, false); document.body.classList.remove('reading'); renderList(); }
+}
 function show(view) {
   document.body.classList.remove('reading');
+  document.body.dataset.view = view;
+  if (location.hash.slice(1) !== view) history.pushState(null, '', '#' + view);
+  renderCheer();
   const list = view === 'jobs' || view === 'gigs';
   for (const v of ['jobs', 'sites', 'tracker', 'me']) $('#' + v).hidden = v === 'jobs' ? !list : v !== view;
   if (list && area !== view) {
     area = view; shown = 40; current = null;
     put($('#detail'), el('p', { className: 'empty', textContent: 'Choose a job to see the details.' }));
-    renderList();
+    renderList(); openFirst();
   }
   for (const b of document.querySelectorAll('nav button')) b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   if (view === 'tracker') renderBoard();
@@ -369,11 +411,35 @@ function show(view) {
 }
 function refresh() { renderCheer(); score(); counts(); renderList(); renderElsewhere(); renderMe(); renderBoard(); if (current) open(current, false); }
 document.addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) show(b.dataset.view); });
+const VIEWS = ['jobs', 'gigs', 'sites', 'tracker', 'me'];
+const fromAddress = () => VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'jobs';
+addEventListener('resize', () => { if (!$('#jobs').hidden) openFirst(); });
+addEventListener('popstate', () => show(fromAddress()));
+$('#clear').onclick = () => {
+  for (const id of ['q', 'mode', 'kind']) $('#' + id).value = '';
+  $('#pay').value = $('#age').value = '0';
+  shown = 40; renderList(); save();
+};
+// Keyboard: / to search, J and K (or the arrows) to move through jobs.
+document.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || $('#jobs').hidden) return;
+  if (e.target.closest('input, textarea, select')) { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.key === '/') { e.preventDefault(); $('#q').focus(); return; }
+  const inList = e.target.closest('#list'), step = { j: 1, k: -1, ...(inList && { ArrowDown: 1, ArrowUp: -1 }) }[e.key];
+  if (!step || !wide()) return;
+  e.preventDefault();
+  const list = filtered(), at = list.findIndex(j => j.id === current?.id), next = list[Math.max(0, Math.min(list.length - 1, at + step))];
+  if (!next) return;
+  if (list.indexOf(next) >= shown) shown += 40;
+  open(next, false); renderList(); $('#detail').scrollTop = 0;
+  const b = $('#list [aria-current]'); b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'nearest' });
+});
 for (const id of ['mode', 'kind', 'pay', 'age', 'sort']) {
   if (state.filters[id]) $('#' + id).value = state.filters[id];
   $('#' + id).onchange = () => { shown = 40; renderList(); save(); };
 }
-$('#q').oninput = () => { shown = 40; renderList(); };
+let searching;
+$('#q').oninput = () => { clearTimeout(searching); searching = setTimeout(() => { shown = 40; renderList(); }, 120); };
 $('#more').onclick = () => { shown += 40; renderList(); };
 
 try {
@@ -383,9 +449,23 @@ try {
   jobs = d.jobs.filter(j => /^https:\/\//.test(j.url));
   for (const j of jobs) {
     j.wants = findSkills(j.title + '\n' + j.desc);
+    j.asks = asks(j.desc);
     j.hay = `${j.title} ${j.company} ${j.location} ${j.desc}`.toLowerCase();
   }
-  $('#updated').textContent = `Listings updated ${new Date(d.updated).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+  $('#updated').textContent = `Updated ${new Date(d.updated).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
   if (days(d.updated) >= 3) { $('#stale').hidden = false; $('#stale').textContent = `These listings are ${days(d.updated)} days old, so the daily update may have stopped. Some jobs may be closed.`; }
 } catch { $('#updated').textContent = "Listings couldn't be loaded. Refresh to try again."; }
 refresh();
+const start = fromAddress();
+if (start !== 'jobs') show(start);
+openFirst();
+
+// ---------- guide ----------
+const guide = $('#guide');
+const openGuide = () => { guide.showModal(); guide.scrollTop = 0; };
+$('#help').onclick = openGuide;
+$('#guideClose').onclick = () => guide.close();
+$('#guideStart').onclick = () => { guide.close(); show('me'); $('#resumeFile').focus(); };
+guide.onclick = e => { if (e.target === guide) guide.close(); }; // a click on the backdrop
+guide.onclose = () => { state.guided = true; save(); };
+if (!state.guided) openGuide(); // first visit

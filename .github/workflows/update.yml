@@ -36,6 +36,8 @@ jobs:
           git add site/data/jobs.json
           git diff --cached --quiet || git commit -m "Update job listings"
           git pull --rebase && git push
+      - name: Make browsers load the new version right away
+        run: sed -i "s/?v=dev/?v=${GITHUB_SHA::8}/g" site/index.html site/app.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }

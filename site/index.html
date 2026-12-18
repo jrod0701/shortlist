@@ -52,7 +52,7 @@
     <p id="resumeHint" class="hint">Add a resume to see which jobs fit best. <button class="link" data-view="me">Add resume</button></p>
     <div class="split">
       <div class="listcol">
-        <div class="listhead"><p id="resultCount" role="status">Loading jobs</p><button id="clear" class="link" hidden>Clear filters</button></div>
+        <div class="listhead"><p id="resultCount" role="status">Loading jobs</p><button id="clear" class="link" hidden>Clear filters</button><button id="hiddenBtn" class="link" hidden></button></div>
         <ul id="list"><li class="wait"></li><li class="wait"></li><li class="wait"></li><li class="wait"></li></ul>
         <button id="more" hidden>Show more jobs</button>
         <p id="sitesLink">Looking for LinkedIn, Indeed or Upwork? <button class="link" data-view="sites">Search more sites</button></p>
@@ -118,7 +118,12 @@
     </div>
   </section>
 </main>
-<dialog id="guide" aria-labelledby="guideTitle">
+<dialog id="hidden" class="sheet" aria-labelledby="hiddenTitle">
+  <div class="guidehead"><h2 id="hiddenTitle">Hidden</h2><button id="hiddenClose">Close</button></div>
+  <p>Anything here stays out of your job lists until you unhide it. Jobs drop off once the listing is gone.</p>
+  <div id="hiddenList"></div>
+</dialog>
+<dialog id="guide" class="sheet" aria-labelledby="guideTitle">
   <div class="guidehead"><h2 id="guideTitle">How this works</h2><button id="guideClose">Close</button></div>
   <p>Shortlist gathers product, project and program jobs in one place, ranks them against your resume, and keeps track of where you’ve applied.</p>
   <h3>Start here</h3>
@@ -126,6 +131,7 @@
     <li><b>Upload your resume.</b> Use a PDF or Word file. Your contact details fill in from it, so check them and add your ZIP code.</li>
     <li><b>Browse your matches.</b> Jobs sort by how well they fit. Three to five stars means a good to top match. No stars only means fewer of the same words, so trust your own judgment.</li>
     <li><b>Apply.</b> The Apply button opens the real application in a new tab. When you come back, say whether you finished and it goes into My applications.</li>
+    <li><b>Hide what isn’t for you.</b> Hide job removes one posting. Hide company removes everything from that employer. Changed your mind? Click <b>Hidden</b> above the job list to bring anything back.</li>
   </ol>
   <button id="guideStart" class="primary">Upload my resume</button>
   <h3>Your information stays on this device</h3>

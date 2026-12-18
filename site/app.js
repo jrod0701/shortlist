@@ -3,7 +3,7 @@ import { makeDocx } from './docx.js?v=dev';
 
 const $ = s => document.querySelector(s);
 const KEY = 'shortlist.v1';
-const EMPTY = { profile: {}, resumeText: '', resumeFile: null, letter: '', tracked: {}, hidden: {}, picture: '', notes: {}, filters: {}, visit: '', lastVisit: '', guided: false };
+const EMPTY = { profile: {}, resumeText: '', resumeFile: null, letter: '', tracked: {}, hidden: {}, hiddenCompanies: {}, picture: '', notes: {}, filters: {}, visit: '', lastVisit: '', guided: false };
 const STAGES = { saved: 'Saved', applied: 'Applied', interview: 'Interviewing', offer: 'Offer', closed: 'Closed' };
 const MODES = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site, ask about hybrid' };
 const FIELDS = [
@@ -141,12 +141,56 @@ function score() {
   }
 }
 
+// ---------- hiding ----------
+// "Acme, Inc." and "Acme" count as the same company.
+const firm = name => (name.toLowerCase().replace(/\b(inc|llc|ltd|corp|corporation|company|co|systems)\b/g, '').replace(/[^\p{L}\p{N}]/gu, '') || name.toLowerCase());
+const isHidden = j => !!(state.hidden[j.id] || state.hiddenCompanies[firm(j.company)]);
+const hiddenJobs = () => jobs.filter(j => state.hidden[j.id]).sort((a, b) => String(state.hidden[b.id]).localeCompare(String(state.hidden[a.id])));
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+let listY = 0; // where the list was on a phone before a job was opened
+function backToList() {
+  document.body.classList.remove('reading');
+  if (!wide()) scrollTo(0, listY);
+}
+function hide(j, company) {
+  const before = filtered(), at = before.findIndex(x => x.id === j.id), key = firm(j.company);
+  if (company) state.hiddenCompanies[key] = { name: j.company, date: new Date().toISOString() };
+  else state.hidden[j.id] = new Date().toISOString();
+  save(); current = null;
+  const next = wide() && (before.slice(at + 1).find(x => !isHidden(x)) || before.slice(0, Math.max(at, 0)).reverse().find(x => !isHidden(x)));
+  if (next) open(next, false); else put($('#detail'), el('p', { className: 'empty', textContent: 'Choose a job to see the details.' }));
+  renderList(); backToList();
+  const n = company ? jobs.filter(x => firm(x.company) === key).length : 0;
+  toast(company ? `${j.company} hidden (${plural(n, 'job')}).` : 'Job hidden.',
+    ['Undo', () => { if (company) delete state.hiddenCompanies[key]; else delete state.hidden[j.id]; save(); if (wide()) open(j, false); renderList(); }], ['See hidden', openHidden], ['OK', () => {}]);
+}
+function renderHidden() {
+  const companies = Object.entries(state.hiddenCompanies).sort(([, a], [, b]) => b.date.localeCompare(a.date)), list = hiddenJobs();
+  const row = (title, sub, undo) => el('li', {}, el('span', {}, el('b', { textContent: title }), el('span', { className: 'meta', textContent: sub })),
+    el('button', { textContent: 'Unhide', ariaLabel: `Unhide ${title}`, onclick: e => {
+      const all = [...document.querySelectorAll('#hiddenList button')], i = all.indexOf(e.currentTarget);
+      undo(); save(); renderList(); renderHidden();
+      const left = document.querySelectorAll('#hiddenList button');
+      (left[Math.min(i, left.length - 1)] || $('#hiddenClose')).focus();
+    } }));
+  put($('#hiddenList'),
+    !companies.length && !list.length && el('p', { textContent: 'Nothing is hidden right now.' }),
+    companies.length > 0 && el('h3', { textContent: 'Companies' }),
+    companies.length > 0 && el('ul', {}, ...companies.map(([key, c]) => row(c.name, `${plural(jobs.filter(j => firm(j.company) === key).length, 'current job')}, plus any new ones`, () => { delete state.hiddenCompanies[key]; }))),
+    list.length > 0 && el('h3', { textContent: 'Jobs' }),
+    list.length > 0 && el('ul', {}, ...list.map(j => row(j.title, j.company + (state.hiddenCompanies[firm(j.company)] ? '. This company is hidden too.' : ''), () => { delete state.hidden[j.id]; }))));
+}
+function openHidden() { renderHidden(); $('#hidden').showModal(); $('#hidden').scrollTop = 0; }
+$('#hiddenBtn').onclick = openHidden;
+$('#hiddenClose').onclick = () => $('#hidden').close();
+$('#hidden').onclick = e => { if (e.target === $('#hidden')) $('#hidden').close(); };
+
 // ---------- job list ----------
 function filtered() {
   const f = Object.fromEntries(['q', 'mode', 'kind', 'pay', 'age', 'sort'].map(k => [k, $('#' + k).value]));
   state.filters = { ...f, q: '' };
   const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
-  return jobs.filter(j => !state.hidden[j.id] && !!j.gig === (area === 'gigs') && !(j.closes && j.closes < today())
+  return jobs.filter(j => !isHidden(j) && !!j.gig === (area === 'gigs') && !(j.closes && j.closes < today())
     && (!f.mode || j.mode === f.mode) && (!f.kind || j.kind === f.kind)
     && (!+f.pay || (j.pay ? j.pay[1] : j.rate ? j.rate[1] * 2080 : 0) >= +f.pay)
     && (!+f.age || (j.posted && days(j.posted) <= +f.age))
@@ -159,6 +203,8 @@ function renderList() {
   const found = filtered();
   $('#clear').hidden = !['q', 'mode', 'kind'].some(k => $('#' + k).value) && !+$('#pay').value && !+$('#age').value;
   $('#resumeHint').hidden = !!state.resumeText;
+  const n = hiddenJobs().length + Object.keys(state.hiddenCompanies).length;
+  $('#hiddenBtn').hidden = !n; $('#hiddenBtn').textContent = `Hidden (${n})`;
   $('#resultCount').textContent = found.length ? `${found.length} ${area === 'gigs' ? 'contract, freelance and part-time' : 'full-time'} ${found.length === 1 ? 'role' : 'roles'}` + (+$('#pay').value ? '. Jobs that don’t list pay are left out.' : '')
     : $('#mode').value === 'hybrid' || $('#mode').value === 'onsite' ? 'No local jobs in the current listings. Try the Tampa Bay links under More sites.' : 'No jobs match. Try widening the filters.';
   $('#list').replaceChildren(...found.slice(0, shown).map(j => {
@@ -212,12 +258,14 @@ function apply(j) {
   toast(`Did you finish applying to ${j.company}?`, ['Yes, mark as applied', () => { track(j, 'applied'); if (current?.id === j.id) open(j, false); renderList(); }], ['Not yet', () => { }]);
 }
 function open(j, focus = true) {
+  const keep = current?.id === j.id ? $('#detail').scrollTop : 0; // redrawing the same job shouldn't move it
+  if (focus && !wide() && !document.body.classList.contains('reading')) listY = scrollY;
   current = j;
   const t = state.tracked[j.id];
   const note = el('textarea', { id: 'note', rows: 11, value: coverNote(j), oninput: e => { state.notes[j.id] = e.target.value; save(); } });
   const chips = (title, list, cls) => list.length ? [el('h3', { textContent: title }), el('p', { className: 'chips' }, ...list.map(s => el('span', { className: cls, textContent: s })))] : [];
   put($('#detail'),
-    el('button', { id: 'back', textContent: 'Back to jobs', onclick: () => { document.body.classList.remove('reading'); current = null; renderList(); } }),
+    el('button', { id: 'back', textContent: 'Back to jobs', onclick: () => { current = null; renderList(); backToList(); } }),
     j.stars >= 3 && el('div', { className: 'flags' }, starRow(j), j.fit && el('span', { className: 'fit', textContent: j.fit })),
     el('h2', { textContent: j.title }),
     el('p', { className: 'sub', textContent: `${j.company.replace(/\.$/, '')}. ${[MODES[j.mode], j.gig, payText(j) || 'Pay not listed', 'Posted ' + ago(j.posted).toLowerCase(), closesText(j)].filter(Boolean).join(', ')}` }),
@@ -228,11 +276,8 @@ function open(j, focus = true) {
     el('div', { className: 'row' },
       el('button', { className: 'primary', textContent: 'Apply', onclick: () => apply(j) }),
       el('button', { textContent: t ? `In my applications: ${STAGES[t.stage]}` : 'Save', onclick: () => { if (t) show('tracker'); else { track(j, 'saved'); open(j, false); renderList(); } } }),
-      el('button', { textContent: 'Not interested', onclick: () => {
-        state.hidden[j.id] = 1; save(); current = null; document.body.classList.remove('reading');
-        $('#detail').replaceChildren(el('p', { className: 'empty', textContent: 'Choose a job to see the details.' })); renderList();
-        toast('Job hidden.', ['Undo', () => { delete state.hidden[j.id]; save(); renderList(); }], ['OK', () => {}]);
-      } })),
+      el('button', { textContent: 'Hide job', onclick: () => hide(j) }),
+      el('button', { textContent: 'Hide company', title: `Hide every job from ${j.company}`, onclick: () => hide(j, true) })),
     el('p', { className: 'meta', textContent: j.ats ? 'Opens the company’s own application form, where the autofill helper works best.' : `Opens the listing on ${j.source}, which links to the application.` }),
     j.asks.years > 0 && el('p', { textContent: `Mentions ${j.asks.years}+ years of experience.` }),
     state.resumeText && !hasDegree(state.resumeText) && j.asks.degree && el('p', { className: 'note', textContent: j.asks.degree === 'flexible'
@@ -251,6 +296,7 @@ function open(j, focus = true) {
     el('h3', { textContent: 'Job description' }), el('p', { className: 'desc', textContent: j.desc || 'The full description is on the listing page.' }),
     el('p', {}, el('a', { href: j.url, target: '_blank', rel: 'noopener', textContent: j.ats ? `Read the full posting at ${j.company}` : `Source: ${j.source}` })));
   document.body.classList.add('reading');
+  $('#detail').scrollTop = keep;
   if (focus) { renderList(); $('#detail').scrollTop = 0; $('#detail').focus({ preventScroll: true }); if (innerWidth <= 800) scrollTo(0, 0); }
 }
 
@@ -444,7 +490,7 @@ function show(view) {
   scrollTo(0, 0);
 }
 function refresh() { renderCheer(); score(); counts(); renderList(); renderElsewhere(); renderMe(); renderBoard(); if (current) open(current, false); }
-document.addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) show(b.dataset.view); });
+document.addEventListener('click', e => { const b = e.target.closest('button[data-view]'); if (b) show(b.dataset.view); });
 const VIEWS = ['jobs', 'gigs', 'sites', 'tracker', 'me'];
 const fromAddress = () => VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'jobs';
 addEventListener('resize', () => { if (!$('#jobs').hidden) openFirst(); });
@@ -456,7 +502,7 @@ $('#clear').onclick = () => {
 };
 // Keyboard: / to search, J and K (or the arrows) to move through jobs.
 document.addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $('#jobs').hidden) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || $('#jobs').hidden || document.querySelector('dialog[open]')) return;
   if (e.target.closest('input, textarea, select')) { if (e.key === 'Escape') e.target.blur(); return; }
   if (e.key === '/') { e.preventDefault(); $('#q').focus(); return; }
   const inList = e.target.closest('#list'), step = { j: 1, k: -1, ...(inList && { ArrowDown: 1, ArrowUp: -1 }) }[e.key];

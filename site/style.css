@@ -150,11 +150,15 @@ body:not([data-view=jobs], [data-view=gigs]) .cheer .scene { object-position: 60
 }
 @media (max-width: 800px) { body:is([data-view=jobs], [data-view=gigs]) .cheer { padding-top: 160px; } }
 #help { white-space: nowrap; }
-#guide { width: min(46rem, calc(100vw - 2rem)); max-height: min(88vh, 60rem); overflow: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--field); border-radius: 14px; padding: 0 2rem 2rem; overscroll-behavior: contain; }
-#guide::backdrop { background: #0c0518d9; }
+.sheet { width: min(46rem, calc(100vw - 2rem)); max-height: min(88vh, 60rem); overflow: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--field); border-radius: 14px; padding: 0 2rem 2rem; overscroll-behavior: contain; }
+.sheet::backdrop { background: #0c0518d9; }
 .guidehead { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; gap: 1rem; background: var(--panel); padding: 1.4rem 0 .8rem; }
 .guidehead h2 { font-size: 2.4rem; background: var(--glow); -webkit-background-clip: text; background-clip: text; color: transparent; }
-#guide h3 { font: 700 1.45rem/1 var(--title); margin-top: 2rem; }
-#guide :is(ul, ol) { padding-left: 1.3rem; margin: .7rem 0; } #guide li { margin: .5rem 0; } #guide li::marker { color: var(--pink); }
-#guide p { margin: .7rem 0; }
-@media (max-width: 800px) { #guide { padding: 0 1.2rem 1.5rem; } .top { gap: .8rem; } .top p { font-size: .875rem; } #help { padding: .3rem .8rem; } }
+.sheet h3 { font: 700 1.45rem/1 var(--title); margin-top: 2rem; }
+.sheet :is(ul, ol) { padding-left: 1.3rem; margin: .7rem 0; } .sheet li { margin: .5rem 0; } .sheet li::marker { color: var(--pink); }
+.sheet p { margin: .7rem 0; }
+@media (max-width: 800px) { .sheet { padding: 0 1.2rem 1.5rem; } .top { gap: .8rem; } .top p { font-size: .875rem; } #help { padding: .3rem .8rem; } }
+#hiddenList ul { list-style: none; padding: 0; }
+#hiddenList li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 0; padding: .7rem 0; border-top: 1px solid var(--line); }
+#hiddenList li > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+#hiddenList button { flex: none; }

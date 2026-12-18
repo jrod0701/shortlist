@@ -1,8 +1,9 @@
-import { readResume, guessDetails, findSkills, inProgress, roleFocus, hasDegree, asks } from './resume.js?v=dev';
+import { readResume, readLetter, guessDetails, findSkills, inProgress, roleFocus, hasDegree, asks } from './resume.js?v=dev';
+import { makeDocx } from './docx.js?v=dev';
 
 const $ = s => document.querySelector(s);
 const KEY = 'shortlist.v1';
-const EMPTY = { profile: {}, resumeText: '', resumeFile: null, tracked: {}, hidden: {}, picture: '', notes: {}, filters: {}, visit: '', lastVisit: '', guided: false };
+const EMPTY = { profile: {}, resumeText: '', resumeFile: null, letter: '', tracked: {}, hidden: {}, picture: '', notes: {}, filters: {}, visit: '', lastVisit: '', guided: false };
 const STAGES = { saved: 'Saved', applied: 'Applied', interview: 'Interviewing', offer: 'Offer', closed: 'Closed' };
 const MODES = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site, ask about hybrid' };
 const FIELDS = [
@@ -71,9 +72,9 @@ const PEP = [
 ];
 const MILESTONES = { 1: 'First one done! That’s the hardest one.', 5: 'Five applications! You’ve found your rhythm.', 10: 'Ten applications! Encore!', 25: 'Twenty-five! That is serious dedication.', 50: 'Fifty! You’re a headliner.' };
 function renderCheer() {
-  const name = state.profile.firstName, h = new Date().getHours();
+  const name = state.profile.firstName || 'Christina', h = new Date().getHours();
   const view = document.body.dataset.view, titles = { sites: 'More sites', tracker: 'My applications', me: 'Resume and details' };
-  $('#hello').textContent = titles[view] || `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${name ? ', ' + name : ''}. You’ve got this!`;
+  $('#hello').textContent = titles[view] || `${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}${', ' + name}. You’ve got this!`;
   const week = Object.values(state.tracked).filter(t => t.appliedOn && days(t.appliedOn) < 7).length;
   $('#pep').textContent = (week ? `${week} ${week === 1 ? 'application' : 'applications'} in the last week. Nice work! ` : '') + PEP[Math.floor(Date.now() / 864e5) % PEP.length];
   $('#picture').hidden = $('#pictureClear').hidden = !state.picture;
@@ -174,8 +175,18 @@ function renderList() {
 }
 
 // ---------- one job ----------
+const fillLetter = (text, j) => text
+  .replace(/\[(the )?(company|company name|employer)\]/gi, () => j.company)
+  .replace(/\[(the )?(job title|job|position|role|title)\]/gi, () => j.title)
+  .replace(/\[(today'?s )?date\]/gi, () => new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }));
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  el('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 function coverNote(j) {
   if (state.notes[j.id]) return state.notes[j.id];
+  if (state.letter) return fillLetter(state.letter, j);
   const p = state.profile, top = j.have.filter(s => !/PMP|CAPM|CSPO|CSM|PRINCE2|Product ownership|Food and|Retail and|B2B|SaaS|Six Sigma|Six Sigma|SAFe|industry|Customer facing/.test(s)).slice(0, 3).map(s => /^[A-Z][a-z]/.test(s) && !/Jira|Confluence|Asana|Smartsheet|Excel|Scrum|Agile|Kanban|Trello|Tableau|Salesforce|Notion|Power|Visio|Workday|Monday|Six|Click|Wrike|Share|Service|Net|Hub|Procore/.test(s) ? s.toLowerCase() : s);
   const listed = top.length > 1 ? top.slice(0, -1).join(', ') + ' and ' + top.at(-1) : top[0];
   const bg = p.currentTitle ? `I'm a ${p.currentTitle}${p.years ? ` with ${p.years} years of experience` : ''}` : p.years ? `I have ${p.years} years of relevant experience` : `My background is in ${j.kind === 'product' ? 'product' : 'project'} management`;
@@ -228,8 +239,14 @@ function open(j, focus = true) {
       ? 'Mentions a bachelor’s degree, but the wording looks flexible. Your experience may count instead.'
       : 'Lists a bachelor’s degree. Many employers bend on this for solid experience, so it can still be worth a try.' }),
     ...(mySkills.length ? [...chips('What you already bring', j.have, 'have'), ...chips('Also mentioned (add to your resume if you have it)', j.lack.map(s => planned.includes(s) ? s + ' (in progress)' : s), '')] : chips('Skills mentioned', j.wants, '')),
-    el('h3', { textContent: 'Cover note' }), el('label', {}, 'A starting point to edit. Clicking Apply copies it once the [brackets] are gone.', note),
-    el('div', { className: 'row' }, el('button', { textContent: 'Copy cover note', onclick: () => copy(note.value, 'Cover note') }),
+    el('h3', { textContent: 'Cover letter' }), el('label', {}, state.letter ? 'Your letter, filled in for this job. Changes here apply only to this job. Clicking Apply copies it once any [brackets] are gone.'
+      : 'A starting point to edit. Clicking Apply copies it once the [brackets] are gone.', note),
+    !state.letter && el('p', { className: 'meta' }, 'Have your own letter? ', el('button', { className: 'link', textContent: 'Add it once and reuse it', onclick: () => { show('me'); $('#letter').focus(); } })),
+    el('div', { className: 'row' }, el('button', { textContent: 'Copy letter', onclick: () => copy(note.value, 'Cover letter') }),
+      el('button', { textContent: 'Download as Word', onclick: () => {
+        saveBlob(makeDocx(note.value), `Cover letter - ${j.company}.docx`.replace(/[\\/:*?"<>|]/g, ''));
+        toast(note.value.includes('[') ? 'Downloaded, but it still has [brackets] to fill in.' : 'Cover letter downloaded.');
+      } }),
       el('button', { textContent: 'Copy AI tailoring prompt', title: 'Paste into Claude or another assistant', onclick: () => copy(tailorPrompt(j), 'Prompt, including the resume text,') })),
     el('h3', { textContent: 'Job description' }), el('p', { className: 'desc', textContent: j.desc || 'The full description is on the listing page.' }),
     el('p', {}, el('a', { href: j.url, target: '_blank', rel: 'noopener', textContent: j.ats ? `Read the full posting at ${j.company}` : `Source: ${j.source}` })));
@@ -272,6 +289,7 @@ $('#addJob').onsubmit = e => {
 
 // ---------- resume and details ----------
 function renderMe() {
+  $('#letter').value = state.letter; letterHint();
   $('#resumeText').value = state.resumeText;
   $('#resumeStatus').textContent = state.resumeFile ? `${state.resumeFile.name} is ready to attach to applications.` : state.resumeText ? 'Using pasted text. Add a file so it can be attached to applications.' : 'No resume added yet.';
   $('#skills').replaceChildren(...(mySkills.length ? mySkills.map(s => el('span', { className: 'have', textContent: s })) : ['None yet.']));
@@ -302,15 +320,31 @@ $('#resumeFile').onchange = async e => {
   } catch (err) { $('#resumeError').textContent = err.message || "The file couldn't be read. Paste the text below instead."; }
   renderMe(); renderCheer();
 };
+function letterHint() {
+  $('#letterHint').textContent = !state.letter ? 'No letter yet. Until you add one, each job gets a short starter note.'
+    : /\[(the )?(company|company name|employer)\]/i.test(state.letter) ? 'Ready. Each job will show this letter with its own company and title filled in.'
+    : 'Saved, but it has no [Company] in it, so every job would get the same wording. Put [Company] and [Job title] where those belong.';
+}
+function setLetter(text) { state.letter = text.trim() ? text : ''; save(); letterHint(); if (current) open(current, false); document.body.classList.remove('reading'); }
+let lettering;
+$('#letter').oninput = e => { clearTimeout(lettering); lettering = setTimeout(() => setLetter(e.target.value), 300); };
+$('#letterFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  $('#letterError').textContent = '';
+  try {
+    const text = (await readLetter(file)).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    if (text.length < 40) throw new Error('Very little text was found. Paste the letter below instead.');
+    setLetter(text); renderMe(); toast('Cover letter added.');
+  } catch (err) { $('#letterError').textContent = err.message || "The file couldn't be read. Paste the text below instead."; }
+};
 let typing;
 $('#resumeText').oninput = e => { clearTimeout(typing); typing = setTimeout(() => {
   useText(e.target.value);
   $('#skills').replaceChildren(...mySkills.map(s => el('span', { className: 'have', textContent: s })));
 }, 400); };
 $('#backup').onclick = () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' }));
-  el('a', { href: url, download: `shortlist-backup-${new Date().toISOString().slice(0, 10)}.json` }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  saveBlob(new Blob([JSON.stringify(state)], { type: 'application/json' }), `shortlist-backup-${new Date().toISOString().slice(0, 10)}.json`);
 };
 $('#restore').onchange = async e => {
   const file = e.target.files[0]; e.target.value = '';

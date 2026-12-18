@@ -89,6 +89,12 @@
         <p id="resumeError" class="error" role="alert"></p>
         <label>Resume text used for matching <textarea id="resumeText" rows="12" placeholder="Appears here after upload. You can also paste it."></textarea></label>
         <h3>Skills found</h3><p id="skills" class="chips"></p>
+        <h2>Cover letter</h2>
+        <p>Add one letter and reuse it everywhere. Type <b>[Company]</b> and <b>[Job title]</b> where those belong, and each job fills them in for you.</p>
+        <label class="file">Choose a PDF or Word file <input id="letterFile" type="file" accept=".pdf,.docx,.txt"></label>
+        <p id="letterError" class="error" role="alert"></p>
+        <label>Your letter <textarea id="letter" rows="12" placeholder="Dear [Company] team,&#10;&#10;I'm excited to apply for the [Job title] role…"></textarea></label>
+        <p id="letterHint" class="meta" role="status"></p>
       </div>
       <div class="panel">
         <h2>Details for applications</h2>
@@ -123,7 +129,7 @@
   </ol>
   <button id="guideStart" class="primary">Upload my resume</button>
   <h3>Your information stays on this device</h3>
-  <p>Your resume, details and application history are saved only in this browser. They aren’t sent to this website or anyone else, which also means:</p>
+  <p>Your resume, cover letter, details and application history are saved only in this browser. They aren’t sent to this website or anyone else, which also means:</p>
   <ul>
     <li>They won’t show up on your phone or another computer. Pick one main device and browser.</li>
     <li>Clearing your browsing data erases them, and a private window won’t keep them.</li>
@@ -140,7 +146,7 @@
   <p>Listings update twice a day, early morning and midafternoon. Jobs past their closing date are removed, along with older listings. Anything added since your last visit is marked New. A filled job can still slip through now and then.</p>
   <h3>Worth knowing</h3>
   <ul>
-    <li>Cover notes are a starting point. Add something personal before you send one.</li>
+    <li>Cover letters are optional on many applications. Add yours once under Resume and details, and each job fills in the company and title. A sentence about why you want that job makes it much stronger.</li>
     <li>The optional Chrome helper fills in many application forms, but it never submits. Check every answer first.</li>
     <li>Never pay to apply, and don’t give out bank details or your Social Security number before you have a real, verified offer.</li>
   </ul>

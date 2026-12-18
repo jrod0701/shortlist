@@ -10,10 +10,41 @@ export async function readResume(file) {
   throw new Error('Use a PDF, .docx or .txt file. Older .doc files need to be saved as .docx first.');
 }
 
-async function pdfText(buf) {
+// Letters need their paragraphs intact. A PDF only knows lines, so wrapped lines are joined back together.
+export async function readLetter(file) {
+  if (!file.name.toLowerCase().endsWith('.pdf')) return readResume(file);
+  const doc = await openPdf(await file.arrayBuffer()), lines = [];
+  for (let page = 1; page <= doc.numPages; page++) {
+    const { items } = await (await doc.getPage(page)).getTextContent();
+    let line = null;
+    for (const it of items) {
+      if (!it.str.trim()) { if (line && it.str) line.text += ' '; continue; }
+      const x = it.transform[4], y = it.transform[5];
+      if (!line || Math.abs(line.y - y) > 2) lines.push(line = { page, x, y, text: '', right: x });
+      line.text += it.str;
+      line.right = Math.max(line.right, x + it.width);
+    }
+  }
+  const gaps = lines.slice(1).map((l, i) => l.page === lines[i].page ? lines[i].y - l.y : 0).filter(g => g > 0).sort((a, b) => a - b);
+  const pitch = gaps[Math.floor(gaps.length / 5)] || 0, margin = Math.max(...lines.map(l => l.right));
+  return lines.map((l, i) => {
+    const text = l.text.trim(), next = lines[i + 1];
+    if (!next) return text;
+    const sameParagraph = next.page !== l.page || l.y - next.y <= pitch * 1.3;
+    const words = next.text.trim(), firstWord = (next.right - next.x) * (words.split(/\s/)[0].length + 1) / words.length;
+    if (sameParagraph && l.right + firstWord > margin * 0.98) return text + ' '; // the next word didn't fit, so the line wrapped
+    return text + (sameParagraph && next.page === l.page ? '\n' : '\n\n');
+  }).join('');
+}
+
+async function openPdf(buf) {
   const pdfjs = await import(PDFJS + 'pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
-  const doc = await pdfjs.getDocument({ data: buf, isEvalSupported: false }).promise;
+  return pdfjs.getDocument({ data: buf, isEvalSupported: false }).promise;
+}
+
+async function pdfText(buf) {
+  const doc = await openPdf(buf);
   let out = '';
   for (let i = 1; i <= doc.numPages; i++) {
     const { items } = await (await doc.getPage(i)).getTextContent();

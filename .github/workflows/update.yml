@@ -1,7 +1,7 @@
 name: Update jobs and publish
 on:
   schedule:
-    - cron: "17 10,20 * * *"   # about 6 am and 4 pm in Tampa (an hour later or earlier with daylight saving)
+    - cron: "17 10,20 * * *"   # UTC; GitHub often starts these several hours late
   workflow_dispatch:
   push:
     branches: [main]
@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,5 +41,12 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
+      # GitHub sometimes can't find the upload right away, so a failed publish gets a second try.
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+      - id: retry
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
